@@ -29,6 +29,8 @@ import os
 import re
 import subprocess
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -43,6 +45,8 @@ IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
 DERIVED_PREFIXES = ("pagefind/",)
 PROTECTED_PREFIXES = ("data/snapshots/",)
 PURGE_BATCH = 30  # Cloudflare's per-request limit for purge-by-URL
+PURGE_ATTEMPTS = 5  # a purge request's tries: a timeout or a 5xx is often over in seconds
+PURGE_BACKOFF_S = 2.0  # the wait before the second try, doubled before each later one
 # Past this many URLs, one purge of the whole zone replaces the batches: a change to every
 # page would need thousands of requests, and Cloudflare limits how fast they may come.
 PURGE_ALL_ABOVE = 3000
@@ -369,16 +373,39 @@ def purge_targets(plan: SyncPlan, site_url: str, prefix: str = "") -> list[str]:
     return urls
 
 
+def transient(exc: BaseException) -> bool:
+    """Whether a failed purge request is worth trying again.
+
+    A timeout, a connection error, an HTTP 5xx or a 429 can pass. Any other HTTP error,
+    such as a bad token, fails the same way every time.
+
+    Examples:
+        >>> transient(urllib.error.HTTPError("u", 503, "busy", None, None))
+        True
+        >>> transient(urllib.error.HTTPError("u", 403, "forbidden", None, None))
+        False
+        >>> transient(urllib.error.URLError("handshake timed out")), transient(ValueError())
+        (True, False)
+    """
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code >= 500 or exc.code == 429
+    return isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError))
+
+
 def purge_cloudflare_cache(
     zone_id: str,
     api_token: str,
     urls: Sequence[str],
     *,
     opener: Callable[..., Any] = urllib.request.urlopen,  # noqa: S310  (Cloudflare's https API)
+    sleep: Callable[[float], None] = time.sleep,
 ) -> None:
     """Purge ``urls`` from Cloudflare's edge cache (no-op for an empty list).
 
-    Past :data:`PURGE_ALL_ABOVE` URLs, one request purges the whole zone.
+    Past :data:`PURGE_ALL_ABOVE` URLs, one request purges the whole zone. A request that
+    fails in a :func:`transient` way is tried again, up to :data:`PURGE_ATTEMPTS` times,
+    after waits that start at :data:`PURGE_BACKOFF_S` and double. A deploy whose files are
+    uploaded then fails only if Cloudflare stays unreachable.
     """
     if len(urls) > PURGE_ALL_ABOVE:
         payloads = [{"purge_everything": True}]
@@ -393,10 +420,23 @@ def purge_cloudflare_cache(
             headers={"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"},
             method="POST",
         )
-        try:
-            with opener(request, timeout=30) as response:
-                body = json.load(response)
-        except Exception as exc:
-            raise SyncError(f"Cloudflare cache purge failed: {exc}") from exc
+        body = _purge_once(request, opener, sleep)
         if not body.get("success"):
             raise SyncError(f"Cloudflare cache purge failed: {body.get('errors')}")
+
+
+def _purge_once(request, opener: Callable[..., Any], sleep: Callable[[float], None]) -> dict:
+    """Send one purge request, trying again after a transient failure; return its JSON body.
+
+    Raises:
+        SyncError: The request failed in a way that isn't transient, or failed every try.
+    """
+    for attempt in range(PURGE_ATTEMPTS):
+        try:
+            with opener(request, timeout=30) as response:
+                return json.load(response)
+        except Exception as exc:
+            if not transient(exc) or attempt == PURGE_ATTEMPTS - 1:
+                raise SyncError(f"Cloudflare cache purge failed: {exc}") from exc
+            sleep(PURGE_BACKOFF_S * 2**attempt)
+    raise AssertionError("unreachable")  # pragma: no cover

@@ -192,3 +192,78 @@ def test_a_small_change_purges_its_urls_in_batches():
     sent = _purges(urls)
     assert [len(s["files"]) for s in sent] == [r2.PURGE_BATCH, 1]
     assert len(_purges(urls[: r2.PURGE_ALL_ABOVE])) > 1  # at the line, still by URL
+
+
+import pytest  # noqa: E402
+
+
+class _Reply:
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        return json.dumps(self.body).encode()
+
+
+def _flaky_opener(failures):
+    """An opener that raises each of ``failures`` in turn, then succeeds."""
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(timeout)
+        if len(calls) <= len(failures):
+            raise failures[len(calls) - 1]
+        return _Reply({"success": True})
+
+    return opener, calls
+
+
+def test_a_purge_retries_a_timeout_and_a_5xx_with_backoff():
+    import urllib.error
+
+    failures = [urllib.error.URLError("_ssl.c:994: The handshake operation timed out"),
+                urllib.error.HTTPError("u", 503, "busy", None, None)]  # fmt: skip
+    opener, calls = _flaky_opener(failures)
+    waits = []
+    r2.purge_cloudflare_cache("z", "t", ["https://x.org/a.html"], opener=opener, sleep=waits.append)
+    assert len(calls) == 3
+    assert waits == [r2.PURGE_BACKOFF_S, 2 * r2.PURGE_BACKOFF_S]
+
+
+def test_a_purge_fails_at_once_on_an_error_that_will_not_pass():
+    import urllib.error
+
+    opener, calls = _flaky_opener([urllib.error.HTTPError("u", 403, "forbidden", None, None)])
+    waits = []
+    with pytest.raises(r2.SyncError, match="Cloudflare cache purge failed: HTTP Error 403"):
+        r2.purge_cloudflare_cache("z", "t", ["https://x.org/a"], opener=opener, sleep=waits.append)
+    assert len(calls) == 1 and waits == []
+
+
+def test_a_purge_gives_up_after_its_attempts():
+    opener, calls = _flaky_opener([TimeoutError("slow")] * r2.PURGE_ATTEMPTS)
+    waits = []
+    with pytest.raises(r2.SyncError, match="Cloudflare cache purge failed: slow"):
+        r2.purge_cloudflare_cache("z", "t", ["https://x.org/a"], opener=opener, sleep=waits.append)
+    assert len(calls) == r2.PURGE_ATTEMPTS
+    assert waits == [r2.PURGE_BACKOFF_S * 2**i for i in range(r2.PURGE_ATTEMPTS - 1)]
+
+
+def test_a_purge_that_cloudflare_refuses_is_not_retried():
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(1)
+        return _Reply({"success": False, "errors": ["bad zone"]})
+
+    with pytest.raises(r2.SyncError, match="bad zone"):
+        r2.purge_cloudflare_cache(
+            "z", "t", ["https://x.org/a"], opener=opener, sleep=lambda s: None
+        )
+    assert calls == [1]
