@@ -4,6 +4,10 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+### Fixed
+
+- `sync.r2.purge_cloudflare_cache` tries a purge request again after a timeout, a connection error, an HTTP 5xx or a 429. It makes up to `PURGE_ATTEMPTS` (5) tries, with waits from `PURGE_BACKOFF_S` (2 s) that double. Before, one TLS handshake timeout failed a deploy whose files had already uploaded (8W9aG/openinterpretability#8307). Any other HTTP error, and a reply that says `success: false`, still fails at once.
+
 ## [0.1.8] - 2026-11-27
 
 ### Fixed
