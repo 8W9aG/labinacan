@@ -447,6 +447,10 @@ def arrange(vectors, names: list[str], reviewed: int, seed: int) -> tuple:
 def most_compact(vectors, names: list[str], reviewed: int, seeds=SEEDS, build=arrange) -> tuple:
     """The most compact of the layouts that :data:`SEEDS` give; a tie keeps the earlier seed.
 
+    A layout with one region always has compactness 1, so it would win over every real
+    layout. A layout with at least 2 regions therefore wins over a layout with one region.
+    A one-region layout is kept only when every seed gives one region.
+
     Args:
         vectors: The papers' normalised embeddings, the reviews first.
         names: The reviews' names.
@@ -457,10 +461,15 @@ def most_compact(vectors, names: list[str], reviewed: int, seeds=SEEDS, build=ar
     Returns:
         The kept layout, as :func:`arrange` returns it.
     """
+
+    def rank(arranged: tuple) -> tuple[bool, float]:
+        """Whether the layout has at least 2 regions, then its compactness."""
+        return len(arranged[3]) >= 2, arranged[-1]
+
     best = None
     for seed in seeds:
         tried = build(vectors, names, reviewed, seed)
-        if best is None or tried[-1] > best[-1]:
+        if best is None or rank(tried) > rank(best):
             best = tried
     return best
 

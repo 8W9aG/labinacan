@@ -118,12 +118,31 @@ def test_the_most_compact_seed_wins_and_a_tie_keeps_the_earlier():
 
     def build(vectors, names, reviewed, seed):
         tried.append((vectors, names, reviewed, seed))
-        return seed, "points", "regions", "rows", scores[seed]
+        return seed, "points", "regions", ["r1", "r2"], scores[seed]
 
     best = lm.most_compact("v", ["a"], 1, seeds=(4577, 1, 2, 3), build=build)
-    assert best == (1, "points", "regions", "rows", 0.9)
+    assert best == (1, "points", "regions", ["r1", "r2"], 0.9)
     assert tried == [("v", ["a"], 1, seed) for seed in (4577, 1, 2, 3)]
     assert lm.SEEDS[0] == 4577 and len(set(lm.SEEDS)) == len(lm.SEEDS)  # today's seed first
+
+
+def test_a_one_region_layout_never_wins_over_a_layout_with_regions():
+    """One region always has compactness 1.0, but it is not a map."""
+    layouts = {4577: (["r1"], 1.0), 1: (["r1", "r2"], 0.8513), 2: (["r1"] * 8, 0.6823)}
+
+    def build(vectors, names, reviewed, seed):
+        rows, compact = layouts[seed]
+        return seed, "points", "regions", rows, compact
+
+    best = lm.most_compact("v", ["a"], 1, seeds=(4577, 1, 2), build=build)
+    assert best == (1, "points", "regions", ["r1", "r2"], 0.8513)  # 2 regions are enough
+
+
+def test_when_every_layout_has_one_region_the_first_seed_is_kept():
+    """The command still writes a map when no seed gives 2 regions."""
+    best = lm.most_compact("v", ["a"], 1, seeds=(4577, 1),
+                           build=lambda v, n, r, seed: (seed, "p", "l", ["r1"], 1.0))  # fmt: skip
+    assert best == (4577, "p", "l", ["r1"], 1.0)
 
 
 def _reviews(root, names="abcdef"):
