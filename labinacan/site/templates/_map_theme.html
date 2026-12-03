@@ -3,7 +3,14 @@
    readers in both modes. A figure.litmap holds an svg, a .map-links group (optional) and a
    .map-card. Each mark is an <a> with data-x, data-y, data-title and data-status, and may
    have data-credit, data-why, data-name and data-near. A mark with data-cluster lights its
-   whole region on focus, and the .region path with the same data-region (#4578). #}
+   whole region on focus, and the .region path with the same data-region (#4578).
+   The map fills the width, so its marks scale with the page. A group with the class
+   map-fixed keeps its size in CSS pixels, so its text stays at its font-size on every
+   screen (8W9aG/openinterpretability#5666). The script sets --map-unscale on the svg to
+   the viewBox width divided by the drawn width. The group's transform-origin, in viewBox
+   units, is the point that stays in place. When --map-unscale passes the svg's
+   data-callout-growth (1 when it has none), the svg gets the class cramped, and the margin
+   cards (.callout) hide: at their own size they would not fit. #}
 <style>
   .litmap { --surface: #ffffff; --ink: #1f2937; --muted: #6b7280; --card: #ffffff; --card-ink: #111827; --card-line: #d1d5db; --lead: #6b7280;
     --s0: #8b9099; --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948; }
@@ -26,6 +33,8 @@
   .litmap svg.focusing .region:not(.lit) { opacity: 0.35; }
   .litmap svg a:focus-visible .paper { stroke: var(--ink); stroke-width: 2.5; }
   .litmap svg a { outline: none; }
+  .litmap svg .map-fixed { transform-box: view-box; transform: scale(var(--map-unscale, 1)); }
+  .litmap svg.cramped .callout { display: none; }
   @media (max-width: 640px) { .litmap .callout { display: none; } }
 </style>
 <script>
@@ -34,7 +43,18 @@ document.addEventListener("DOMContentLoaded", function () {
   document.querySelectorAll("figure.litmap").forEach(function (fig) {
     var svg = fig.querySelector("svg"), card = fig.querySelector(".map-card");
     var links = svg && svg.querySelector(".map-links");
-    if (!svg || !card) return;
+    if (!svg) return;
+    function fit() {  // map-fixed groups keep their size in CSS pixels (#5666)
+      var drawn = svg.getBoundingClientRect().width;
+      if (!drawn) return;
+      var unscale = svg.viewBox.baseVal.width / drawn;
+      svg.style.setProperty("--map-unscale", unscale);
+      svg.classList.toggle("cramped", unscale > parseFloat(svg.dataset.calloutGrowth || "1"));
+    }
+    fit();
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(svg);
+    else window.addEventListener("resize", fit);
+    if (!card) return;
     var marks = svg.querySelectorAll("a[data-x]"), byName = {};
     marks.forEach(function (a) { if (a.dataset.name) byName[a.dataset.name] = a; });
     function clear() {

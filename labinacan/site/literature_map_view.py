@@ -41,6 +41,15 @@ CARDS_PER_SIDE = 8  # the most callout cards on each side of the map (#5798)
 # reviews are cited often, as tools, but the cards are for the work the research builds on.
 BACKGROUND = ("Model architecture", "Data")
 EDGE, GAP = 8, 10  # a card's least distance from the map's top and bottom, and between cards
+# The most that the page may grow a card, about its anchor, before the cards stop fitting
+# (8W9aG/openinterpretability#5666). The map keeps a card's text at its own size in CSS
+# pixels, so on a map drawn smaller than its viewBox each card grows in SVG units. A card
+# grows away from its anchor, so it must stay inside its margin, and it grows about its
+# middle, so it must not reach the next card or the map's edge. Past this, the cards hide.
+CARD_GROWTH = round(
+    min((CARD_X + CARD_W) / CARD_W, 1 + min(GAP, 2 * EDGE) / (CARD_LINE * (CARD_LINES + 1) + 14)),
+    3,
+)
 
 
 @dataclass(frozen=True)
@@ -326,4 +335,5 @@ def map_view(folder: Path, points: list[Point]) -> dict:
               for q in data.get("queued", [])]  # fmt: skip
     cards = callouts(points)
     return {"queued": queued, "callouts": cards, "called": {c.point.name for c in cards},
-            "badges": badges(data.get("regions", []), cards)}  # fmt: skip
+            "badges": badges(data.get("regions", []), cards),
+            "callout_growth": CARD_GROWTH}  # fmt: skip
