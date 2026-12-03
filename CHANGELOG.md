@@ -4,6 +4,12 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-03
+
+### Fixed
+
+- The cluster maps keep their text at one size while the map fills the width (8W9aG/openinterpretability#5666). A group with the class `map-fixed` keeps its size in CSS pixels. `_map_theme.html` sets `--map-unscale` on each map's SVG, the viewBox width divided by the drawn width, and scales each such group by it about its `transform-origin`. The literature map's region badges and callout cards use the class. Before, the map scaled its text with the page, from about 6 px on a phone to about 18 px on a wide screen. When a card would grow past `literature_map_view.CARD_GROWTH` (1.071) in SVG units, out of its margin or onto the next card, the SVG gets the class `cramped` and the callout cards hide. The hover card still names each paper.
+
 ## [0.1.9] - 2026-12-02
 
 ### Fixed

@@ -144,7 +144,7 @@ def render_reviews(render, reviews: list[Review], folder: Path = LITERATURE) -> 
     view = (
         map_view(folder, points)
         if points
-        else {"queued": [], "callouts": [], "called": set(), "badges": []}
+        else {"queued": [], "callouts": [], "called": set(), "badges": [], "callout_growth": 1}
     )
     for review in reviews:
         extra = {"points": points, "missing": missing, "map_size": (WIDTH, HEIGHT), **view}

@@ -18,7 +18,7 @@
    hover or focus. #}
 {% include "_map_theme.html" %}
 <figure class="litmap relative mt-6 rounded-lg p-2" style="background: var(--surface)" data-pagefind-ignore>
-  <svg viewBox="0 0 {{ map_size[0] }} {{ map_size[1] }}" class="w-full" role="group" aria-label="A map of {{ points | length }} reviewed papers and {{ queued | length }} queued ones in {{ badges | length }} numbered regions. Close points are papers about similar things, and the axes have no meaning. The legend below names the regions. Shape gives each review's status.">
+  <svg viewBox="0 0 {{ map_size[0] }} {{ map_size[1] }}" class="w-full" data-callout-growth="{{ callout_growth }}" role="group" aria-label="A map of {{ points | length }} reviewed papers and {{ queued | length }} queued ones in {{ badges | length }} numbered regions. Close points are papers about similar things, and the axes have no meaning. The legend below names the regions. Shape gives each review's status.">
     <defs><filter id="lit-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="10"/></filter></defs>
     <g filter="url(#lit-glow)" opacity="0.45" aria-hidden="true">
       {% for p in points %}<circle cx="{{ p.cx }}" cy="{{ p.cy }}" r="13" class="f{{ p.slot }}"/>{% endfor %}
@@ -29,9 +29,9 @@
     {% for c in callouts %}
     <g class="callout" aria-hidden="true">
       <line x1="{{ c.point.cx }}" y1="{{ c.point.cy }}" x2="{{ c.anchor[0] }}" y2="{{ c.anchor[1] }}" stroke-width="1" style="stroke: var(--lead)"/>
-      <rect x="{{ c.x }}" y="{{ c.y }}" width="196" height="{{ c.height }}" rx="8" style="fill: var(--card); stroke: var(--card-line)"/>
+      <g class="map-fixed" style="transform-origin: {{ c.anchor[0] }}px {{ c.anchor[1] }}px"><rect x="{{ c.x }}" y="{{ c.y }}" width="196" height="{{ c.height }}" rx="8" style="fill: var(--card); stroke: var(--card-line)"/>
       {% for line in c.lines %}<text x="{{ c.x + 10 }}" y="{{ c.y + 19 + loop.index0 * 14 }}" font-size="11.5" font-weight="700" style="fill: var(--card-ink)">{{ line }}</text>{% endfor %}
-      <text x="{{ c.x + 10 }}" y="{{ c.y + 19 + c.lines | length * 14 }}" font-size="11" font-style="italic" style="fill: var(--card-ink)">{{ c.credit }}</text>
+      <text x="{{ c.x + 10 }}" y="{{ c.y + 19 + c.lines | length * 14 }}" font-size="11" font-style="italic" style="fill: var(--card-ink)">{{ c.credit }}</text></g>
     </g>
     {% endfor %}
     {% for p in points %}
@@ -43,7 +43,7 @@
     </a>
     {% endfor %}
     {% for b in badges %}
-    <g aria-hidden="true"><rect x="{{ b.box[0] }}" y="{{ b.box[1] }}" width="26" height="20" rx="3" class="f{{ b.slot }}"/>
+    <g aria-hidden="true" class="map-fixed" style="transform-origin: {{ b.box[0] + 13 }}px {{ b.box[1] + 10 }}px"><rect x="{{ b.box[0] }}" y="{{ b.box[1] }}" width="26" height="20" rx="3" class="f{{ b.slot }}"/>
       <text x="{{ b.x }}" y="{{ b.y + 4 }}" text-anchor="middle" font-size="12" font-weight="700" class="ink-{{ b.ink }}">{{ "%02d" | format(b.number) }}</text></g>
     {% endfor %}
   </svg>
