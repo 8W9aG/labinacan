@@ -4,6 +4,13 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-03
+
+### Fixed
+
+- The package's code names no project. Two comments of 0.1.10, in `literature_map_view.py` and `_map_theme.html`, named the project whose issue asked for the change. A project's test that no generic file holds its values failed on them.
+- `scripts/template_paths.txt` names the package, so `scripts/check_leftovers.py` checks its files. Before, the list was missing, and the check read no file.
+
 ## [0.1.10] - 2026-12-03
 
 ### Fixed
