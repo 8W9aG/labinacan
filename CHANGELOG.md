@@ -4,6 +4,12 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-03
+
+### Fixed
+
+- A draft post's breadcrumb reaches the Posts index. `post.html` linked *Posts* as `../index.html`, which from a draft at `posts/drafts/<slug>/` is `posts/drafts/index.html`, a page that does not exist. It now links `{{ root }}posts/index.html`. `paper.html` links *Research* the same way, for a draft paper.
+
 ## [0.1.11] - 2026-12-03
 
 ### Fixed
