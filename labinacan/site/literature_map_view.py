@@ -42,7 +42,7 @@ CARDS_PER_SIDE = 8  # the most callout cards on each side of the map (#5798)
 BACKGROUND = ("Model architecture", "Data")
 EDGE, GAP = 8, 10  # a card's least distance from the map's top and bottom, and between cards
 # The most that the page may grow a card, about its anchor, before the cards stop fitting
-# (8W9aG/openinterpretability#5666). The map keeps a card's text at its own size in CSS
+# (#5666). The map keeps a card's text at its own size in CSS
 # pixels, so on a map drawn smaller than its viewBox each card grows in SVG units. A card
 # grows away from its anchor, so it must stay inside its margin, and it grows about its
 # middle, so it must not reach the next card or the map's edge. Past this, the cards hide.

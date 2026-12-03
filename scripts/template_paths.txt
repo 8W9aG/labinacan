@@ -1,0 +1,2 @@
+# The files that hold no word of a project (#6631): the package.
+labinacan
