@@ -1,5 +1,6 @@
 """labinacan's own site build, for a project that has none (#6631)."""
 
+import re
 import runpy
 import sys
 
@@ -212,3 +213,23 @@ def test_the_command_line_passes_a_projects_sections_to_the_build(project, monke
     marker = (lambda render: None,)
     site_build.main(["--output-dir", str(project / "dist")], sections=marker)
     assert seen["sections"] is marker
+
+
+BREADCRUMB = r'<a class="underline" href="([^"]+)">{}</a>'
+SECTIONS = [("posts", "posts", "Posts"), ("papers", "research", "Research")]
+
+
+@pytest.mark.parametrize(("source", "section", "label"), SECTIONS)
+def test_the_breadcrumb_reaches_the_section_index_from_a_draft(project, source, section, label):
+    folder = project / source
+    for slug in ("listed", "d"):
+        (folder / slug).mkdir(parents=True)
+        (folder / slug / "README.md").write_text(f"# {slug}\n\nText.\n")
+    index = "- 2026-01-01: [Listed](listed/README.md)\n- Draft: [D](d/README.md)\n"
+    (folder / "README.md").write_text(index)
+    out = project / "dist"
+    site_build.build(out, **{f"{source}_dir": folder})
+    root = out / section
+    for page in (root / "listed" / "index.html", root / "drafts" / "d" / "index.html"):
+        href = re.search(BREADCRUMB.format(label), page.read_text()).group(1)
+        assert (page.parent / href).resolve() == (root / "index.html").resolve(), page
