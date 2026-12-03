@@ -4,6 +4,12 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-03
+
+### Fixed
+
+- `literature_map.most_compact()` no longer keeps a layout with one region. A one-region layout always has compactness 1.0, so it won over every real layout, and the map could collapse to one region. A layout with at least 2 regions now wins over a layout with one region. A one-region layout is kept only when every seed gives one region.
+
 ## [0.1.12] - 2026-12-03
 
 ### Fixed
