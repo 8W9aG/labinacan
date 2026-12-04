@@ -57,7 +57,37 @@ def test_research_tells_the_index_what_exists_and_warns_without_chrome(
     assert capsys.readouterr().out == warning
     monkeypatch.setattr(paper_pdf, "chrome", lambda: "/bin/chrome")
     sections.render_research(Render(), tmp_path, SimpleNamespace(pages=[]), True, flags)
-    assert capsys.readouterr().out == ""  # a browser: no warning
+    assert capsys.readouterr().out == "Printed 0 of 0 paper PDFs.\n"  # a browser: no warning
+
+
+def test_research_counts_the_printed_pdfs_and_names_the_missing(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from labinacan.site import paper_pdf
+
+    papers = [
+        SimpleNamespace(slug=slug, href=f"{slug}/index.html", interactive=slug == "live")
+        for slug in ("a", "b", "live", "c")
+    ]
+    monkeypatch.setattr(sections, "load_papers", lambda d, url: papers)
+    monkeypatch.setattr(sections, "copy_assets", lambda *a: [])
+    monkeypatch.setattr(paper_pdf, "chrome", lambda: "/bin/chrome")
+    printed = {"a": True, "b": False, "c": False}
+    monkeypatch.setattr(paper_pdf, "write_pdf",
+                        lambda env, folder, *a: printed[folder.name])  # fmt: skip
+
+    class Render:
+        common, output_dir, env = {"repo_url": "r"}, tmp_path, None
+
+        def __call__(self, href, template, **kw):
+            pass
+
+    sections.render_research(Render(), tmp_path, SimpleNamespace(pages=[]), True, {})
+    # The interactive paper is printed by no one, so it is not counted.
+    assert capsys.readouterr().out == "Printed 1 of 3 paper PDFs. No PDF: b, c.\n"
+    printed.update(b=True, c=True)
+    sections.render_research(Render(), tmp_path, SimpleNamespace(pages=[]), True, {})
+    assert capsys.readouterr().out == "Printed 3 of 3 paper PDFs.\n"
 
 
 def _recorded(monkeypatch, tmp_path, versions, reviews):

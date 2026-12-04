@@ -4,6 +4,13 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-04
+
+### Fixed
+
+- A paper's PDF that fails to print is no longer lost with no message (8W9aG/openinterpretability#6723). `paper_pdf.print_pdf` tries a failed print again, `ATTEMPTS = 2` times in total, and prints one line for each failure with the paper's folder and the reason: a timeout, an error that stopped Chrome from starting, or no PDF with Chrome's exit code and the last line of its standard error. After the last failure it deletes a `paper.pdf` that is not a PDF. The new `print_attempt` runs Chrome one time and returns that reason, and `is_pdf` checks the PDF signature.
+- `sections.render_research` prints `Printed N of M paper PDFs.` when it has a Chrome, and names each paper that got no PDF. Interactive papers are not counted. A build's log then shows a missing PDF.
+
 ## [0.1.17] - 2026-12-04
 
 ### Added
