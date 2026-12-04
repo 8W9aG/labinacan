@@ -9,8 +9,8 @@ uploaded, deleted or purged.
   never references an object that has not landed yet.
 * Derived prefixes (``pagefind/``) are only synced when a source file changed. The
   Pagefind index is not byte-stable across runs, so syncing it alone would churn.
-* Protected prefixes (``data/snapshots/``) are never deleted: snapshot URLs are
-  permanent.
+* Protected prefixes are never deleted: ``data/snapshots/``, because snapshot URLs are
+  permanent, and ``.social/``, which keeps the social state (:mod:`labinacan.social.remote`).
 * With a Cloudflare zone configured, only changed short-cache URLs are purged. Past
   :data:`PURGE_ALL_ABOVE` of them, one request purges the whole zone instead.
 * Uploads go through boto3, or through rclone when it is installed
@@ -43,7 +43,7 @@ from labinacan.errors import SyncError
 SHORT_CACHE = "public, max-age=3600"
 IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
 DERIVED_PREFIXES = ("pagefind/",)
-PROTECTED_PREFIXES = ("data/snapshots/",)
+PROTECTED_PREFIXES = ("data/snapshots/", ".social/")
 PURGE_BATCH = 30  # Cloudflare's per-request limit for purge-by-URL
 PURGE_ATTEMPTS = 5  # a purge request's tries: a timeout or a 5xx is often over in seconds
 PURGE_BACKOFF_S = 2.0  # the wait before the second try, doubled before each later one

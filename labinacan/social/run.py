@@ -23,6 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from labinacan.errors import LabinacanError
 from labinacan.social.feed import Entry, Media
 from labinacan.social.message import paper_post, site_post
 
@@ -30,6 +31,10 @@ from labinacan.social.message import paper_post, site_post
 MESSAGES: dict[str, Callable[[Entry], str]] = {"papers": paper_post, "posts": site_post}
 # The feeds that a state saved before #5533 had seen: it has no "feeds" key.
 LEGACY_FEEDS = frozenset({"papers"})
+
+
+class MissingState(LabinacanError):
+    """There is no state, and the run was not asked to seed one."""
 
 
 @dataclass
@@ -204,32 +209,39 @@ def _post_entry(post: Callable, entry_id: str, tweets: list[tuple], state: State
 def run(state_path: Path, feeds: dict[str, list[Entry]],
         post: Callable[[str, Media | None], str] | None,
         now: float, repost: frozenset[str] = frozenset(),
-        posted: list | None = None) -> list[str]:  # fmt: skip
+        posted: list | None = None, seed: bool = False) -> list[str]:  # fmt: skip
     """Post what is new and record it; return a line per action.
 
     With ``post`` None (a dry run), print the posts and change no state. ``repost`` names
-    entries to post again although the state has them, for example the ones that the first
-    run recorded as seen (#5527). The state keeps them as posted only after the post
-    succeeds.
+    entries to post again although the state has them, for example the ones that a seed
+    recorded as seen (#5527). The state keeps them as posted only after the post succeeds.
 
     Args:
-        state_path: The state's JSON file. With none yet, every entry is recorded as seen.
+        state_path: The state's JSON file.
         feeds: Each feed's entries, by name: ``papers`` and ``posts``.
         post: A function that posts a text with its media (or None) and returns the post's
             id, or None for a dry run.
         now: The time in seconds, which the state records for each post.
         repost: The ids of entries to post although the state has them.
         posted: Gets ``(entry id, first post id)`` for each entry posted whole (#5840).
+        seed: With no state, record every entry as seen, then post only ``repost``.
 
     Returns:
         One line per action, such as ``posted <id>: <first line>``, or ``["nothing new"]``.
+
+    Raises:
+        MissingState: When there is no state and ``seed`` is False. Nothing is posted.
 
     Examples:
         >>> import tempfile
         >>> path = Path(tempfile.mkdtemp()) / "x.json"
         >>> paper = Entry("p1", "A bracket reader", "https://x.org/p", "It reads brackets.")
-        >>> run(path, {"papers": [paper]}, lambda text, media: "42", now=0)  # the first run
-        ['seeded 1 entries; posted nothing']
+        >>> run(path, {"papers": [paper]}, lambda text, media: "42", now=0)  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+        ...
+        labinacan.social.run.MissingState: no social state at ...; seed one to start
+        >>> run(path, {"papers": [paper]}, lambda text, media: "42", now=0, seed=True)
+        ['seeded 1 entries; posted nothing', 'nothing new']
         >>> new = Entry("s1", "Hello", "https://x.org/s", "The first post.")
         >>> run(path, {"papers": [paper], "posts": [new]}, lambda text, media: "43", now=10)
         ['seeded 1 entries of the new feed posts; posted nothing', 'nothing new']
@@ -238,13 +250,14 @@ def run(state_path: Path, feeds: dict[str, list[Entry]],
         ['posted 44: Again']
     """
     entries = [e for found in feeds.values() for e in found]
-    state = load_state(state_path)
+    state, lines = load_state(state_path), []
     if state is None:
+        if not seed:
+            raise MissingState(f"no social state at {state_path}; seed one to start")
+        state = State({e.id for e in entries}, [], set(feeds))
         if post is not None:
-            save_state(state_path, State({e.id for e in entries}, [], set(feeds)))
-        lines = [f"seeded {len(entries)} entries; posted nothing"]
-        return lines + ["--repost waits for a state: the first run only seeds"] * bool(repost)
-    lines = []
+            save_state(state_path, state)
+        lines.append(f"seeded {len(entries)} entries; posted nothing")
     for name in sorted(set(feeds) - state.feeds):  # a feed new to the state seeds (#5533)
         state.posted.update(e.id for e in feeds[name])
         state.feeds.add(name)
