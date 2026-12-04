@@ -4,6 +4,12 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-04
+
+### Changed
+
+- `literature_map` tries 32 seeds (`SEEDS`), not 8, and `MIN_COMPACT` is 0.75, not 0.8 (8W9aG/openinterpretability#8892). On 297 reviews, a seed with at least 2 regions gave compactness 0.63 to 0.83, with a median near 0.71. Only 3 of the 8 old seeds reached 0.8, so one new page could make the map fail its test. One seed reaches 0.75 about 1 time in 4, so with 32 seeds a map that fails is very unlikely. Each seed takes about 1 second.
+
 ## [0.1.13] - 2026-12-03
 
 ### Fixed

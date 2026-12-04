@@ -126,6 +126,12 @@ def test_the_most_compact_seed_wins_and_a_tie_keeps_the_earlier():
     assert lm.SEEDS[0] == 4577 and len(set(lm.SEEDS)) == len(lm.SEEDS)  # today's seed first
 
 
+def test_enough_seeds_are_tried_for_a_map_that_passes():
+    """#8892: one seed reaches MIN_COMPACT about 1 time in 4, so 8 seeds were too few."""
+    assert len(lm.SEEDS) == 32
+    assert lm.MIN_COMPACT == 0.75
+
+
 def test_a_one_region_layout_never_wins_over_a_layout_with_regions():
     """One region always has compactness 1.0, but it is not a map."""
     layouts = {4577: (["r1"], 1.0), 1: (["r1", "r2"], 0.8513), 2: (["r1"] * 8, 0.6823)}
