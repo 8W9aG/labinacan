@@ -82,6 +82,8 @@ def render_research(render, papers_dir: Path | None, report, pdfs: bool, index: 
     """Write the Research section: its index, each paper, their media and their PDFs.
 
     A paper's PDF is printed before its page, so the page links it only if it exists.
+    When Chrome is found, one line counts the printed PDFs and names each paper that has
+    none, so that the build's log shows a missing PDF.
 
     Args:
         render: The site's renderer.
@@ -100,6 +102,7 @@ def render_research(render, papers_dir: Path | None, report, pdfs: bool, index: 
     browser = chrome() if pdfs else None
     if pdfs and browser is None:
         print(f"No Chrome found (${CHROME_ENV}): the papers get no PDFs.")
+    printed, missing = [], []  # the slugs of the printed papers, and of the others
     for paper in papers:
         report.pages.extend(copy_assets(papers_dir, paper, render.output_dir))
         if not paper.interactive:
@@ -107,4 +110,8 @@ def render_research(render, papers_dir: Path | None, report, pdfs: bool, index: 
             folder.mkdir(parents=True, exist_ok=True)
             pdf = write_pdf(render.env, folder, paper, render.common, browser)
             render(f"research/{paper.href}", "paper.html", paper=paper, pdf=pdf)
+            (printed if pdf else missing).append(paper.slug)
+    if browser is not None:  # the count goes in the build's log (#6723)
+        no_pdf = f" No PDF: {', '.join(missing)}." if missing else ""
+        print(f"Printed {len(printed)} of {len(printed) + len(missing)} paper PDFs.{no_pdf}")
     return papers

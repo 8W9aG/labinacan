@@ -50,6 +50,7 @@ _SUPERS = re.compile(f"[{_SUPER}]+")
 PRINT_PAGE = "paper-print.html"
 PDF_NAME = "paper.pdf"
 TIMEOUT_S = 120
+ATTEMPTS = 2  # one print and one retry (#6723)
 
 
 def chrome() -> str | None:
@@ -62,8 +63,19 @@ def chrome() -> str | None:
     return next((found for name in CHROME_NAMES if (found := shutil.which(name))), None)
 
 
-def print_pdf(page: Path, pdf: Path, browser: str) -> bool:
-    """Print ``page`` to ``pdf`` with headless Chrome. True when the PDF was written."""
+def is_pdf(pdf: Path) -> bool:
+    """True when ``pdf`` exists and starts with the PDF signature."""
+    return pdf.exists() and pdf.read_bytes()[:4] == b"%PDF"
+
+
+def print_attempt(page: Path, pdf: Path, browser: str) -> str | None:
+    """Print ``page`` to ``pdf`` with headless Chrome one time.
+
+    Returns:
+        None when Chrome wrote a PDF. Otherwise the reason that it did not, for the log:
+        a timeout, an error that stopped Chrome from starting, or no PDF with Chrome's exit
+        code and the last line of its standard error.
+    """
     args = [
         browser, "--headless=new", "--disable-gpu", "--hide-scrollbars",
         "--force-prefers-reduced-motion", "--no-pdf-header-footer",
@@ -72,10 +84,33 @@ def print_pdf(page: Path, pdf: Path, browser: str) -> bool:
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         args.insert(1, "--no-sandbox")  # Chrome refuses to sandbox as root, as in a container
     try:
-        subprocess.run(args, capture_output=True, timeout=TIMEOUT_S, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return pdf.exists() and pdf.read_bytes()[:4] == b"%PDF"
+        done = subprocess.run(args, capture_output=True, timeout=TIMEOUT_S, check=False)
+    except subprocess.TimeoutExpired:
+        return f"timed out after {TIMEOUT_S} s"
+    except OSError as error:
+        return f"Chrome failed to start: {error}"
+    if is_pdf(pdf):
+        return None
+    lines = done.stderr.decode("utf-8", "replace").strip().splitlines()
+    return f"no PDF (Chrome exit code {done.returncode}: {lines[-1] if lines else 'no output'})"
+
+
+def print_pdf(page: Path, pdf: Path, browser: str) -> bool:
+    """Print ``page`` to ``pdf`` with headless Chrome. True when the PDF was written.
+
+    Chrome can fail for a moment on a busy machine, so a failed print is tried again, up
+    to :data:`ATTEMPTS` times in total. Each failure prints one line that names the
+    paper's folder and the reason (#6723). After the last
+    failure, a ``pdf`` that is not a PDF is deleted, so that no damaged file is published.
+    """
+    for attempt in range(1, ATTEMPTS + 1):
+        reason = print_attempt(page, pdf, browser)
+        if reason is None:
+            return True
+        then = "trying again" if attempt < ATTEMPTS else "the paper gets no PDF"
+        print(f"PDF of {page.parent.name}: attempt {attempt} of {ATTEMPTS}: {reason}; {then}.")
+    pdf.unlink(missing_ok=True)  # is_pdf was false, so this is no PDF
+    return False
 
 
 @cache
