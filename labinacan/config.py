@@ -94,6 +94,9 @@ class ProjectConfig:
     # the literature map's queued papers. "" gives a map with no queue.
     literature_repo: str = ""
     literature_label: str = LITERATURE_LABEL
+    # The folder of the pyproject.toml that was read: the project's root, with its
+    # CITATION.cff (#6667).
+    root: Path = Path()
 
     @property
     def repo(self) -> str:
@@ -199,6 +202,7 @@ def config() -> ProjectConfig:
                 # The project's own repository, unless the table names another or "".
                 literature_repo=own.get("literature_repo", _slug(urls["Repository"])),
                 literature_label=own.get("literature_label", LITERATURE_LABEL),
+                root=path.parent,
             )
     raise LookupError(f"no [tool.labinacan] table in {', '.join(map(str, _PATHS))}")
 

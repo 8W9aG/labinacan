@@ -62,6 +62,7 @@ def test_the_config_reads_both_tables_of_the_first_path_that_has_them(tmp_path, 
         brand=cfg.Brand(folder="brand", tile="#000000",
                         ink={"light": "#111111", "dark": "#EEEEEE"}, colours={"red": "#FF0000"},
                         cells=((0, 0, 1.0, "red"), (1, 0, 0.0, ""))),
+        root=tmp_path,
     )  # fmt: skip
     assert cfg.config().repo == "someone/a-project"
     assert cfg.env("CHROME") == "APROJECT_CHROME"

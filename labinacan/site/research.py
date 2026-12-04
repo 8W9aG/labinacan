@@ -16,11 +16,9 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml  # a dependency of transformers and huggingface_hub
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
-from labinacan.config import config
 from labinacan.site.alphaxiv import (
     alphaxiv_url,
 )
@@ -28,6 +26,7 @@ from labinacan.site.contents import anchor as section_anchor
 from labinacan.site.maths import MathsError, enable_maths
 from labinacan.site.pii import REMOVED_TEXT, find_spans, redact_text, redact_tokens
 from labinacan.site.social_media import drawn, x_url
+from labinacan.site.structured_data import PaperMeta, read_meta
 
 _LISTED = re.compile(r"\]\(([\w-]+)/README\.md\)")
 # An entry of papers/README.md: "- 2026-11-16: [Title](slug/README.md)". The date is optional.
@@ -164,6 +163,7 @@ class Paper:
     x_url: str | None = None  # its post on X, once posted (media/social.json, #5840)
     alphaxiv_url: str | None = None  # its alphaXiv page, once uploaded (metadata file, #5259)
     citation: str | None = None  # "CITATION.cff" when the folder has one: the "Cite" link
+    meta: PaperMeta | None = None  # its metadata file, for the structured data (#6667)
 
     @property
     def href(self) -> str:
@@ -235,14 +235,8 @@ def cff_authors(folder: Path) -> tuple[str, ...]:
     Returns:
         The names, or an empty tuple when the folder has no metadata file.
     """
-    path = folder / config().paper_meta
-    if not path.is_file():
-        return ()
-    people = yaml.safe_load(path.read_text(encoding="utf-8")).get("authors") or []
-    return tuple(
-        a.get("name") or " ".join(filter(None, (a.get("given-names"), a.get("family-names"))))
-        for a in people
-    )
+    meta = read_meta(folder)
+    return tuple(a.name for a in meta.authors) if meta else ()
 
 
 def _read_paper(folder: Path, repo_url: str, source: str = "papers") -> Paper:
@@ -291,6 +285,7 @@ def _read_paper(folder: Path, repo_url: str, source: str = "papers") -> Paper:
         x_url=x_url(folder),
         alphaxiv_url=alphaxiv_url(folder),
         citation="CITATION.cff" if (folder / "CITATION.cff").is_file() else None,
+        meta=read_meta(folder),
     )
 
 

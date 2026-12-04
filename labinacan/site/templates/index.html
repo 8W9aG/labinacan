@@ -1,5 +1,8 @@
 {# The default home page of a project that has no index.html of its own (labinacan/site/build.py, #6631). #}
 {% extends "base.html" %}
+{% block structured_data %}
+  {{ json_ld(site_graph()) }}
+{% endblock %}
 {% block content %}
 <section>
   <h1 class="text-3xl font-semibold tracking-tight">{{ site_title }}</h1>

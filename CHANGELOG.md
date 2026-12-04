@@ -4,6 +4,18 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-04
+
+### Added
+
+- Structured data for search engines (8W9aG/openinterpretability#6667), in `labinacan.site.structured_data`. A paper page has Google Scholar's Highwire Press tags (`citation_title`, one `citation_author` per author in order, `citation_publication_date`, `citation_abstract_html_url` and, when the page links a PDF, `citation_pdf_url`) and a Schema.org `ScholarlyArticle` JSON-LD block. Both come from the paper's metadata file (`CITATION.cff`) and its first paragraph, the abstract. A draft, or a paper with no metadata file, gets neither. The default home page has the `WebSite` and `Organization`, with the concept DOI of the project's root `CITATION.cff` when it names one.
+- `site_base.html` has a `structured_data` block in `<head>`, empty by default.
+- `ProjectConfig.root`: the folder of the `pyproject.toml` that the config came from. `Paper.meta`: the paper's metadata file, read once (`read_meta`).
+
+### Changed
+
+- A project that renders labinacan's templates with its own Jinja environment must call `structured_data.register(env)`, because `paper.html` and `index.html` call its functions. `build.environment()` does this.
+
 ## [0.1.16] - 2026-12-04
 
 ### Fixed
