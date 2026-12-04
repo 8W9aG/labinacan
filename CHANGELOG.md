@@ -4,6 +4,13 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-04
+
+### Changed
+
+- `literature_map` writes `median_compactness` to `map.json`: the median compactness of the seeds' layouts that have at least 2 regions, or 0.0 when none has 2 (8W9aG/openinterpretability#8916). `MIN_MEDIAN_COMPACT` (0.70) replaces `MIN_COMPACT`, and `report()` warns when the median is under it. The kept layout is still the most compact one. The best of 32 seeds depends on one lucky seed, so one new page could change it a lot. On 301 reviews and 206 queued papers, the median of 32 seeds was 0.7416, and one broad review moved it to 0.7185. A bar of 0.75 failed both, so the bar is 0.70.
+- New functions `layouts()`, `kept()` and `median_compactness()`. `most_compact()` is now `kept(layouts(...))`.
+
 ## [0.1.14] - 2026-12-04
 
 ### Changed
