@@ -4,6 +4,16 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-04
+
+### Fixed
+
+- A lost social state no longer stops a new paper from being posted (8W9aG/openinterpretability#8871). `social post --bucket B` keeps the state in the site's R2 bucket, at `.social/x.json` (`labinacan.social.remote`): it fetches the state before the run, and uploads it after, also after a failed post. The deploy kept the state in the GitHub Actions cache, which GitHub evicts and scopes to the ref that saved it. A deploy that found no state seeded every entry, posted nothing and stayed green, so a paper published then was never posted. `deploy --delete` never deletes `.social/` (`PROTECTED_PREFIXES`).
+
+### Changed
+
+- A missing state is an error. `social.run.run()` raises `MissingState`, and `social post` fails, unless `--seed` (`seed=True`) is given. A seed records every entry as seen and then posts the `--repost` entries, so one run can start the state and post a missed entry. Before, `--repost` waited for a second run.
+
 ## [0.1.15] - 2026-12-04
 
 ### Changed

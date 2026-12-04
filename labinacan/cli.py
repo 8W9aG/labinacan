@@ -48,7 +48,13 @@ def _entries(path: Path | None) -> list:
 @click.option("--record", type=click.Path(path_type=Path), default=None,
               help="Write the entries that this run posts, and their post URLs, here, for "
               "`social link` (#5840).")  # fmt: skip
-def post_command(papers, posts, state, dry_run, newest, repost, record) -> None:
+@click.option("--bucket", default=None,
+              help="Keep the state in this R2 bucket, at .social/x.json: fetch it before the "
+              "run, and upload it after. The R2 variables of `deploy` must be set.")  # fmt: skip
+@click.option("--seed", is_flag=True,
+              help="With no state, record every entry as seen and post only --repost. "
+              "Without it, a missing state is an error.")  # fmt: skip
+def post_command(papers, posts, state, dry_run, newest, repost, record, bucket, seed) -> None:
     """Post each new published paper and site post once (#5533, #6081).
 
     Args:
@@ -59,13 +65,16 @@ def post_command(papers, posts, state, dry_run, newest, repost, record) -> None:
         newest: Print the posts of this many newest entries of each feed, or 0.
         repost: Entry ids to post although the state has them.
         record: Where to write this run's posts, or None.
+        bucket: The R2 bucket that keeps the state, or None to keep it in ``state`` only.
+        seed: Start a new state when there is none (#8871).
 
     Raises:
-        click.ClickException: When a post fails, for example on an HTTP or network error.
+        click.ClickException: When there is no state and ``seed`` is not set, or when a post
+            fails, for example on an HTTP or network error.
     """
     from labinacan.site.research_feeds import POSTS_FEED, PUBLISHED_FEED
     from labinacan.social.poster import XPoster, keys_from_env
-    from labinacan.social.run import State, planned, preview, run
+    from labinacan.social.run import MissingState, State, planned, preview, run
 
     papers = papers or Path("dist") / PUBLISHED_FEED  # the paths the build writes
     posts = posts or Path("dist") / POSTS_FEED
@@ -78,9 +87,12 @@ def post_command(papers, posts, state, dry_run, newest, repost, record) -> None:
     if keys is None and not dry_run:
         click.echo("The X secrets are not set, so nothing is posted.")
         return
+    remote = _remote_state(bucket, state)
     poster, posted = None if dry_run else XPoster(keys).post, []
     try:
-        lines = run(state, feeds, poster, time.time(), frozenset(repost), posted)
+        lines = run(state, feeds, poster, time.time(), frozenset(repost), posted, seed)
+    except MissingState as error:
+        raise click.ClickException(f"{error}: run again with --seed") from error
     except OSError as error:  # an HTTP or network error: posts so far stay recorded
         raise click.ClickException(f"posting failed: {error}") from error
     finally:
@@ -88,7 +100,34 @@ def post_command(papers, posts, state, dry_run, newest, repost, record) -> None:
             from labinacan.social.links import write_records
 
             write_records(record, posted)
+        if remote is not None and not dry_run and state.exists():  # even after a failure
+            remote()
     click.echo("\n".join(lines))
+
+
+def _remote_state(bucket: str | None, state: Path) -> Callable[[], None] | None:
+    """Fetch the state from ``bucket`` to ``state``; return the call that uploads it.
+
+    Args:
+        bucket: The R2 bucket, or None.
+        state: The local state file. A local file is removed first when the bucket has no
+            state, so that only the bucket decides whether a state exists.
+
+    Returns:
+        A function that uploads ``state`` to the bucket, or None when ``bucket`` is None.
+    """
+    if bucket is None:
+        return None
+    from labinacan.social.remote import STATE_KEY, fetch_state, push_state
+    from labinacan.sync.r2 import R2Config, make_client
+
+    client = make_client(R2Config.from_env())
+    if fetch_state(client, bucket, state):
+        click.echo(f"Fetched the state from {bucket}/{STATE_KEY}")
+    else:
+        state.unlink(missing_ok=True)
+        click.echo(f"No state in {bucket}/{STATE_KEY}")
+    return lambda: push_state(client, bucket, state)
 
 
 @social_group.command(name="link")
