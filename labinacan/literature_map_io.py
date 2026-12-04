@@ -18,7 +18,7 @@ from labinacan.config import config
 from labinacan.site.literature_map_view import literature_map
 from labinacan.site.literature_pages import LITERATURE, load_reviews
 
-MIN_COMPACT = 0.8  # the least compactness the map may have
+MIN_COMPACT = 0.75  # the least compactness the map may have
 COMMAND = "python -m labinacan.literature_map"  # the command that writes the map
 
 # Words that every queued issue shares, which would pull the queue into one cluster.

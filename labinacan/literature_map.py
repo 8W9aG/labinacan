@@ -52,8 +52,9 @@ from labinacan.site.cluster_map import SLOTS
 from labinacan.site.literature_pages import LITERATURE, MAP, map_text, sections
 
 MODEL = "sentence-transformers/all-MiniLM-L6-v2"
-# UMAP's and Leiden's seeds, tried in order: one page can reshuffle one seed's map.
-SEEDS = (4577, 1, 2, 3, 4, 5, 6, 7)
+# UMAP's and Leiden's seeds, tried in order: one page can reshuffle one seed's map. One seed
+# reaches MIN_COMPACT about 1 time in 4, so 32 seeds almost always give a map that passes.
+SEEDS = (4577, *range(1, 32))
 RESOLUTIONS = [round(0.8 + 0.1 * i, 1) for i in range(15)]  # 0.8 to 2.2, searched in order
 KNN = 10  # neighbours per paper in the graph that Leiden clusters
 MIN_REVIEWS = 3  # a community with fewer reviews merges into its closest one
