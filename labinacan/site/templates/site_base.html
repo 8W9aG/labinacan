@@ -21,6 +21,8 @@
   <meta property="og:image:height" content="630">{% endblock %}
   {% if canonical %}<meta property="og:url" content="{{ canonical }}">{% endif %}
   <meta name="twitter:card" content="summary_large_image">
+  {# Schema.org JSON-LD and Google Scholar's tags (labinacan/site/structured_data.py, #6667). #}
+  {% block structured_data %}{% endblock %}
   {% if x_handle %}<meta name="twitter:site" content="{{ x_handle }}">{% endif %}
   {# Built once with the site (labinacan/site/css.py, `make build`), not in the browser. #}
   <link href="{{ root }}assets/site.css" rel="stylesheet">

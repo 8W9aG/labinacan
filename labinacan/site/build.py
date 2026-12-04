@@ -31,6 +31,7 @@ from labinacan.site.brand import write_brand
 from labinacan.site.feeds import write_site_files
 from labinacan.site.render import Renderer, number_filters
 from labinacan.site.sections import Section, render_sections
+from labinacan.site.structured_data import register
 
 DEFAULT_PAGES = ("index.html",)  # the pages that labinacan writes when a project has none
 
@@ -66,7 +67,7 @@ def environment(templates: Path | None) -> Environment:
         trim_blocks=True,
         lstrip_blocks=True,
     )
-    return number_filters(env)
+    return register(number_filters(env))  # and the structured data's functions (#6667)
 
 
 def own_pages(templates: Path | None) -> list[str]:
