@@ -18,7 +18,9 @@ from labinacan.config import config
 from labinacan.site.literature_map_view import literature_map
 from labinacan.site.literature_pages import LITERATURE, load_reviews
 
-MIN_COMPACT = 0.75  # the least compactness the map may have
+# The least median compactness that the map's seeds may have.
+# The best seed alone changes too much when one page is added, so the gate uses the median.
+MIN_MEDIAN_COMPACT = 0.70
 COMMAND = "python -m labinacan.literature_map"  # the command that writes the map
 
 # Words that every queued issue shares, which would pull the queue into one cluster.
@@ -88,7 +90,7 @@ def queue_source() -> tuple[str, str]:
 
 
 def report(data: dict, out: Path) -> None:
-    """Print what the map holds, and warn when its regions are not compact enough.
+    """Print what the map holds, and warn when the seeds' median compactness is too low.
 
     Args:
         data: The map, as written.
@@ -97,11 +99,12 @@ def report(data: dict, out: Path) -> None:
     print(
         f"{len(data['reviews'])} reviews, {len(data['queued'])} queued, "
         f"{len(data['regions'])} regions, compactness {data['compactness']} "
-        f"({data['layout']}) → {out}"
+        f"({data['layout']}), median {data['median_compactness']} → {out}"
     )
-    if data["compactness"] < MIN_COMPACT:
+    if data["median_compactness"] < MIN_MEDIAN_COMPACT:
         print(
-            f"Compactness is under {MIN_COMPACT}. Look at the layout before you commit it.",
+            f"The median compactness is under {MIN_MEDIAN_COMPACT}. "
+            "Look at the layout before you commit it.",
             file=sys.stderr,
         )
 

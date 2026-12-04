@@ -102,13 +102,21 @@ def test_the_issue_template_is_not_embedded():
     assert lm.plain_lead(lead) == "the reviewer."
 
 
-def test_the_report_warns_when_the_regions_are_not_compact(capsys, tmp_path):
-    data = {"reviews": [1], "queued": [], "regions": [1, 2], "compactness": 0.5,
-            "layout": "umap seed 3"}  # fmt: skip
+def test_the_report_warns_when_the_median_is_not_compact(capsys, tmp_path):
+    """#8916: the warning reads the median of the seeds, not the kept seed."""
+    data = {"reviews": [1], "queued": [], "regions": [1, 2], "compactness": 0.9,
+            "median_compactness": 0.6999, "layout": "umap seed 3"}  # fmt: skip
     lm.report(data, tmp_path / "map.json")
     out = capsys.readouterr()
-    assert "1 reviews, 0 queued, 2 regions, compactness 0.5 (umap seed 3)" in out.out
-    assert "Compactness is under" in out.err
+    assert "1 reviews, 0 queued, 2 regions, compactness 0.9 (umap seed 3), median 0.6999" in out.out
+    assert "The median compactness is under 0.7" in out.err
+
+
+def test_the_report_does_not_warn_at_the_bar(capsys, tmp_path):
+    data = {"reviews": [1], "queued": [], "regions": [1, 2], "compactness": 0.5,
+            "median_compactness": lm.MIN_MEDIAN_COMPACT, "layout": "umap seed 3"}  # fmt: skip
+    lm.report(data, tmp_path / "map.json")
+    assert capsys.readouterr().err == ""
 
 
 def test_the_most_compact_seed_wins_and_a_tie_keeps_the_earlier():
@@ -126,10 +134,27 @@ def test_the_most_compact_seed_wins_and_a_tie_keeps_the_earlier():
     assert lm.SEEDS[0] == 4577 and len(set(lm.SEEDS)) == len(lm.SEEDS)  # today's seed first
 
 
-def test_enough_seeds_are_tried_for_a_map_that_passes():
-    """#8892: one seed reaches MIN_COMPACT about 1 time in 4, so 8 seeds were too few."""
+def test_enough_seeds_are_tried_for_a_stable_median():
+    """#8892 and #8916: 32 seeds, and a bar that the median of today's map passes."""
     assert len(lm.SEEDS) == 32
-    assert lm.MIN_COMPACT == 0.75
+    assert lm.MIN_MEDIAN_COMPACT == 0.70
+
+
+def test_the_median_counts_only_layouts_with_regions():
+    """#8916: a one-region layout has compactness 1.0, so the median leaves it out."""
+    tried = [(1, "p", "l", ["r1"], 1.0), (2, "p", "l", ["r1", "r2"], 0.6),
+             (3, "p", "l", ["r1", "r2"], 0.8), (4, "p", "l", ["r1", "r2"], 0.71234)]  # fmt: skip
+    assert lm.median_compactness(tried) == 0.7123
+    assert lm.median_compactness(tried[1:3]) == 0.7  # an even count takes the mean of the two
+
+
+def test_the_median_is_zero_when_no_layout_has_regions():
+    assert lm.median_compactness([(1, "p", "l", ["r1"], 1.0)]) == 0.0
+
+
+def test_layouts_builds_one_layout_per_seed_in_order():
+    built = lm.layouts("v", ["a"], 1, seeds=(3, 1, 2), build=lambda v, n, r, seed: (seed, v, n, r))
+    assert built == [(3, "v", ["a"], 1), (1, "v", ["a"], 1), (2, "v", ["a"], 1)]
 
 
 def test_a_one_region_layout_never_wins_over_a_layout_with_regions():
@@ -195,7 +220,10 @@ def test_main_embeds_the_reviews_and_the_queue_and_writes_the_map(monkeypatch, t
     monkeypatch.setattr(lm, "queued", lambda repo, label: seen.update(q=(repo, label)) or queue)
     points = np.array([[0.0, 0.0], [1.0, 1.0], [0.5, 0.5]])
     rows = [{"number": 1, "name": "Topic A", "x": 0.5, "y": 0.5, "size": 3, "touches": {}}]
-    monkeypatch.setattr(lm, "most_compact", lambda v, n, r: (4577, points, [1, 1, 1], rows, 1.0))
+    two = [*rows, {**rows[0], "number": 2}]  # the median counts layouts with 2 regions
+    tried = [(4577, points, [1, 1, 1], two, 0.9), (1, points, [1, 1, 1], two, 0.5),
+             (2, points, [1, 1, 1], two, 0.7), (3, points, [1, 1, 1], rows, 1.0)]  # fmt: skip
+    monkeypatch.setattr(lm, "layouts", lambda v, n, r: tried)
     lm.main()
     data = json.loads((folder / MAP).read_text())
     assert seen["model"] == (lm.MODEL, "cpu") and seen["q"] == ("o/r", "lit")
@@ -205,8 +233,9 @@ def test_main_embeds_the_reviews_and_the_queue_and_writes_the_map(monkeypatch, t
     assert data["reviews"][0]["neighbours"] == ["b"]  # never the review itself
     assert data["queued"] == [{"number": 7, "title": "A queued paper", "x": 0.5, "y": 0.5,
                                "region": 1}]  # fmt: skip
-    assert (data["layout"], data["regions"]) == ("umap seed 4577", rows)
-    assert "2 reviews, 1 queued, 1 regions" in capsys.readouterr().out
+    assert (data["layout"], data["regions"]) == ("umap seed 4577", two)
+    assert (data["compactness"], data["median_compactness"]) == (0.9, 0.7)  # not 1.0 nor 0.9
+    assert "2 reviews, 1 queued, 2 regions" in capsys.readouterr().out
     assert io.missing_from_map(tmp_path) == []
 
 

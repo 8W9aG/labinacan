@@ -16,7 +16,8 @@ of its :data:`LOCAL` nearest points on the map, so that each region is one cloud
 
 Regions are numbered from 1, biggest first. Each is named by the section of
 docs/literature/README.md that most of its reviews are under. ``map.json`` also gives the
-map's *compactness*, and the regions that each region touches. Each touch has its count of
+map's *compactness*, the *median compactness* of the seeds' layouts, and the regions that each
+region touches. Each touch has its count of
 neighbour links, which chooses the colours (:func:`labinacan.site.cluster_map.touching_slots`).
 Each review keeps its :data:`NEIGHBOURS` nearest reviews by cosine, which the map links on
 hover.
@@ -41,7 +42,7 @@ from collections import Counter
 
 from labinacan.literature_map_io import (  # noqa: F401 (the package's names for them)
     COMMAND,
-    MIN_COMPACT,
+    MIN_MEDIAN_COMPACT,
     missing_from_map,
     plain_lead,
     queue_source,
@@ -52,8 +53,8 @@ from labinacan.site.cluster_map import SLOTS
 from labinacan.site.literature_pages import LITERATURE, MAP, map_text, sections
 
 MODEL = "sentence-transformers/all-MiniLM-L6-v2"
-# UMAP's and Leiden's seeds, tried in order: one page can reshuffle one seed's map. One seed
-# reaches MIN_COMPACT about 1 time in 4, so 32 seeds almost always give a map that passes.
+# UMAP's and Leiden's seeds, tried in order: one page can reshuffle one seed's map. The
+# median of 32 seeds changes less than one seed when one page is added.
 SEEDS = (4577, *range(1, 32))
 RESOLUTIONS = [round(0.8 + 0.1 * i, 1) for i in range(15)]  # 0.8 to 2.2, searched in order
 KNN = 10  # neighbours per paper in the graph that Leiden clusters
@@ -445,12 +446,8 @@ def arrange(vectors, names: list[str], reviewed: int, seed: int) -> tuple:
     return seed, points, region_of, region_rows, compactness(points, region_of)
 
 
-def most_compact(vectors, names: list[str], reviewed: int, seeds=SEEDS, build=arrange) -> tuple:
-    """The most compact of the layouts that :data:`SEEDS` give; a tie keeps the earlier seed.
-
-    A layout with one region always has compactness 1, so it would win over every real
-    layout. A layout with at least 2 regions therefore wins over a layout with one region.
-    A one-region layout is kept only when every seed gives one region.
+def layouts(vectors, names: list[str], reviewed: int, seeds=SEEDS, build=arrange) -> list:
+    """The layout of each seed, in the order of ``seeds``.
 
     Args:
         vectors: The papers' normalised embeddings, the reviews first.
@@ -460,19 +457,59 @@ def most_compact(vectors, names: list[str], reviewed: int, seeds=SEEDS, build=ar
         build: Makes one layout (:func:`arrange`).
 
     Returns:
-        The kept layout, as :func:`arrange` returns it.
+        One layout for each seed, as :func:`arrange` returns it.
+    """
+    return [build(vectors, names, reviewed, seed) for seed in seeds]
+
+
+def kept(tried: list) -> tuple:
+    """The most compact of the layouts; a tie keeps the earlier seed.
+
+    A layout with one region always has compactness 1, so it would win over every real
+    layout. A layout with at least 2 regions therefore wins over a layout with one region.
+    A one-region layout is kept only when every seed gives one region.
+
+    Args:
+        tried: The layouts, in the order of their seeds (:func:`layouts`).
+
+    Returns:
+        The kept layout.
     """
 
     def rank(arranged: tuple) -> tuple[bool, float]:
         """Whether the layout has at least 2 regions, then its compactness."""
         return len(arranged[3]) >= 2, arranged[-1]
 
-    best = None
-    for seed in seeds:
-        tried = build(vectors, names, reviewed, seed)
-        if best is None or rank(tried) > rank(best):
-            best = tried
+    best = tried[0]
+    for arranged in tried[1:]:
+        if rank(arranged) > rank(best):
+            best = arranged
     return best
+
+
+def median_compactness(tried: list) -> float:
+    """The median compactness of the layouts with at least 2 regions.
+
+    The map's test gates this value against :data:`MIN_MEDIAN_COMPACT`. The kept layout is
+    the best of the seeds, so one lucky seed can pass a map whose other seeds fail, and one
+    new page can change the best seed a lot. The median of many seeds changes less.
+
+    Args:
+        tried: The layouts (:func:`layouts`).
+
+    Returns:
+        The median, rounded to 4 places. It is 0.0 when no layout has 2 regions, because
+        one region is not a map.
+    """
+    import statistics
+
+    real = [arranged[-1] for arranged in tried if len(arranged[3]) >= 2]
+    return round(statistics.median(real), 4) if real else 0.0
+
+
+def most_compact(vectors, names: list[str], reviewed: int, seeds=SEEDS, build=arrange) -> tuple:
+    """The most compact of the layouts that :data:`SEEDS` give (:func:`kept`)."""
+    return kept(layouts(vectors, names, reviewed, seeds, build))
 
 
 def main() -> None:
@@ -486,7 +523,8 @@ def main() -> None:
     model = SentenceTransformer(MODEL, device="cpu")
     vectors = model.encode(texts + [q["text"] for q in queue], normalize_embeddings=True)
     names = [p.stem for p in reviews]
-    seed, points, region_of, region_rows, compact = most_compact(vectors, names, len(reviews))
+    tried = layouts(vectors, names, len(reviews))
+    seed, points, region_of, region_rows, compact = kept(tried)
     near = neighbours(np.asarray(vectors[: len(reviews)]), names)
     rows = [
         {"name": name, "x": round(float(x), 4), "y": round(float(y), 4),
@@ -503,7 +541,8 @@ def main() -> None:
     ]  # fmt: skip
     out = LITERATURE / MAP
     data = {"model": MODEL, "layout": f"umap seed {seed}",
-            "compactness": compact, "regions": region_rows,
+            "compactness": compact, "median_compactness": median_compactness(tried),
+            "regions": region_rows,
             "reviews": rows, "queued": queue_rows}  # fmt: skip
     out.write_text(json.dumps(data, indent=1) + "\n")
     report(data, out)
