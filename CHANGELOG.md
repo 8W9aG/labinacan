@@ -4,6 +4,12 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-10
+
+### Fixed
+
+- A DOI or a URL is no longer redacted as personal data (8W9aG/open-familyoffice#2478). Presidio's phone recogniser read `2016.42.4.059` in the DOI `10.3905/jpm.2016.42.4.059` as a phone number, so a site showed `doi.org/10.3905/jpm.[removed]`. `sensitive.pii_matches` now drops a match that lies inside a DOI (`10.<4 to 9 digits>/...`) or a URL (`<scheme>://...`), unless it is an email, which a URL's query can hold. A phone number or IP address outside the link is still found. The change to `sensitive.py` starts a new span cache (`site.pii`).
+
 ## [0.1.18] - 2026-12-04
 
 ### Fixed
