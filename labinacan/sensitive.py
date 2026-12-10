@@ -60,6 +60,14 @@ _NOT_A_PHONE_SHAPE = re.compile(
 )
 # RFC 2606 reserves these for examples, so an address here is nobody's. Test prompts use them.
 _RESERVED_DOMAINS = {"example.com", "example.net", "example.org"}
+# A DOI or a URL holds numbers that the recognisers read as phones, cards or IP addresses,
+# such as "2016.42.4.059" in the DOI 10.3905/jpm.2016.42.4.059.
+# A match inside one is kept only when it is an email, which a URL's query can hold. A
+# "mailto:" target has no "//", so it is searched as text.
+_DOI_OR_URL = re.compile(
+    r"\b10\.\d{4,9}/[^\s\"'<>]+|\b[a-z][a-z\d+.-]*://[^\s\"'<>]+", re.IGNORECASE
+)
+_SEARCHED_IN_LINKS = {"email"}
 # A window of tokens can end inside an address, so its domain is cut or missing.
 _EMAIL_CUT = re.compile(r"(?<![\w.+%-])[\w.+%-]*\w[\w.+%-]*@[\w.-]*$")
 
@@ -187,6 +195,7 @@ def may_match(text: str) -> bool:
 def pii_matches(text: str) -> tuple[tuple[int, int, str], ...]:
     """Return ``(start, end, kind)`` of each match in ``text``, sorted; matches can overlap.
 
+    A match inside a DOI or a URL is not returned, unless it is an email (:data:`_DOI_OR_URL`).
     Many pages show the same text, so the result is cached.
     """
     if not may_match(text):
@@ -196,6 +205,12 @@ def pii_matches(text: str) -> tuple[tuple[int, int, str], ...]:
         for match in recogniser.analyze(text, [_PII_ENTITIES[kind]], None):
             if match.score >= MIN_SCORE and _keeps(kind, text[match.start : match.end]):
                 found.add((match.start, match.end, kind))
+    links = [match.span() for match in _DOI_OR_URL.finditer(text)]
+    found = {
+        (start, end, kind)
+        for start, end, kind in found
+        if kind in _SEARCHED_IN_LINKS or not any(a <= start and end <= b for a, b in links)
+    }
     return tuple(sorted(found))  # a set, because the phone recogniser repeats a number per region
 
 
