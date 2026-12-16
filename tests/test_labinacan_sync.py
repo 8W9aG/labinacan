@@ -1,5 +1,8 @@
 """labinacan's sync to R2: keys under a prefix, cache rules, deletes and their batches (#6628)."""
 
+import pytest
+
+from labinacan.sync import r2
 from labinacan.sync.r2 import IMMUTABLE_CACHE, SHORT_CACHE, file_md5, sync_directory
 
 
@@ -66,15 +69,59 @@ def test_a_dry_run_logs_and_changes_nothing(tmp_path):
     assert [c[0] for c in client.calls] == ["list"]
 
 
-def test_deletes_go_in_batches_of_a_thousand(tmp_path):
+def test_deletes_go_in_batches_of_delete_batch(tmp_path):
     site = _site(tmp_path)
-    remote = {f"gone/{i:04}.html": "0" for i in range(1001)}
+    remote = {f"gone/{i:04}.html": "0" for i in range(r2.DELETE_BATCH * 2 + 1)}
     remote |= _unchanged(site)
     client = FakeR2(remote)
     sync_directory(site, "b", client, delete=True)
-    batches = [c[2]["Objects"] for c in client.calls if c[0] == "delete"]
-    assert [len(b) for b in batches] == [1000, 1]
-    assert batches[1] == [{"Key": "gone/1000.html"}]
+    batches = sorted(
+        (c[2]["Objects"] for c in client.calls if c[0] == "delete"), key=lambda b: b[0]["Key"]
+    )
+    assert [len(b) for b in batches] == [r2.DELETE_BATCH, r2.DELETE_BATCH, 1]
+    assert batches[2] == [{"Key": f"gone/{r2.DELETE_BATCH * 2:04}.html"}]
+    assert r2.DELETE_BATCH <= 1000  # DeleteObjects takes up to 1,000 keys
+
+
+def test_a_deferred_sync_uploads_and_deletes_nothing(tmp_path):
+    site, logged = _site(tmp_path), []
+    client = FakeR2({"old.html": "0"} | _unchanged(site))
+    plan = sync_directory(site, "b", client, delete=True, defer_deletes=True, log=logged.append)
+    assert plan.deletes == ["old.html"]
+    assert [c[0] for c in client.calls] == ["list"] and logged == []
+
+
+def test_delete_keys_sends_its_batches_at_the_same_time():
+    import threading
+
+    together = threading.Barrier(2, timeout=10)  # a lone batch waits, then breaks it
+
+    class Slow(FakeR2):
+        def delete_objects(self, **kw):
+            together.wait()
+            super().delete_objects(**kw)
+
+    client, logged = Slow({}), []
+    keys = [f"k{i:04}" for i in range(r2.DELETE_BATCH + 1)]
+    r2.delete_keys(client, "b", keys, log=logged.append)
+    assert len(client.calls) == 2
+    assert logged == [f"delete  {k}" for k in keys]
+
+
+def test_delete_keys_logs_only_on_a_dry_run_and_sends_nothing_for_no_keys():
+    client, logged = FakeR2({}), []
+    r2.delete_keys(client, "b", ["a", "b"], dry_run=True, log=logged.append)
+    r2.delete_keys(client, "b", [])
+    assert client.calls == [] and logged == ["delete  a", "delete  b"]
+
+
+def test_a_failed_delete_names_the_bucket_and_the_reason():
+    class Broken(FakeR2):
+        def delete_objects(self, **kw):
+            raise OSError("slow down")
+
+    with pytest.raises(r2.SyncError, match="Delete in bucket 'b' failed: slow down"):
+        r2.delete_keys(Broken({}), "b", ["a"])
 
 
 def test_a_change_to_derived_files_alone_is_skipped_and_logged(tmp_path):
@@ -99,8 +146,6 @@ def test_a_prefix_that_ends_in_a_slash_keeps_one(tmp_path):
 import json  # noqa: E402
 import subprocess  # noqa: E402
 from pathlib import Path  # noqa: E402
-
-from labinacan.sync import r2  # noqa: E402
 
 
 def _config():
@@ -192,9 +237,6 @@ def test_a_small_change_purges_its_urls_in_batches():
     sent = _purges(urls)
     assert [len(s["files"]) for s in sent] == [r2.PURGE_BATCH, 1]
     assert len(_purges(urls[: r2.PURGE_ALL_ABOVE])) > 1  # at the line, still by URL
-
-
-import pytest  # noqa: E402
 
 
 class _Reply:

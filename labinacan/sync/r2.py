@@ -13,6 +13,10 @@ uploaded, deleted or purged.
   permanent, and ``.social/``, which keeps the social state (:mod:`labinacan.social.remote`).
 * With a Cloudflare zone configured, only changed short-cache URLs are purged. Past
   :data:`PURGE_ALL_ABOVE` of them, one request purges the whole zone instead.
+* Deletes go in batches of :data:`DELETE_BATCH` keys, :data:`DELETE_WORKERS` batches at
+  once (:func:`delete_keys`). ``deploy`` deletes after the purge, so slow deletes don't
+  keep the old pages in the cache. A stale object is safe until then: the new pages and
+  the new Pagefind entry file don't name it.
 * Uploads go through boto3, or through rclone when it is installed
   (:func:`rclone_uploader`). rclone moves many small files faster.
 
@@ -50,6 +54,11 @@ PURGE_BACKOFF_S = 2.0  # the wait before the second try, doubled before each lat
 # Past this many URLs, one purge of the whole zone replaces the batches: a change to every
 # page would need thousands of requests, and Cloudflare limits how fast they may come.
 PURGE_ALL_ABOVE = 3000
+# R2 can take minutes for one DeleteObjects request: on 2026-12-15 a batch of 1,000 keys
+# took 4.7 minutes. Smaller batches, sent in parallel, share that wait. DeleteObjects
+# takes up to 1,000 keys.
+DELETE_BATCH = 250
+DELETE_WORKERS = 8
 
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -307,6 +316,43 @@ def rclone_uploader(
     return upload
 
 
+def delete_keys(
+    client: Any,
+    bucket: str,
+    keys: Sequence[str],
+    *,
+    dry_run: bool = False,
+    log: Callable[[str], None] = lambda _msg: None,
+) -> None:
+    """Delete ``keys`` from ``bucket``; with ``dry_run``, only log them.
+
+    The keys go in batches of :data:`DELETE_BATCH`, :data:`DELETE_WORKERS` batches at once.
+    Each key is logged, in order, before the first request. A boto3 client is safe to share
+    between threads.
+
+    Raises:
+        SyncError: A request failed. The error names the bucket and the reason.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    for key in keys:
+        log(f"delete  {key}")
+    if dry_run or not keys:
+        return
+    batches = [keys[i : i + DELETE_BATCH] for i in range(0, len(keys), DELETE_BATCH)]
+
+    def send(batch: Sequence[str]) -> None:
+        client.delete_objects(
+            Bucket=bucket, Delete={"Objects": [{"Key": k} for k in batch], "Quiet": True}
+        )
+
+    try:
+        with ThreadPoolExecutor(max_workers=DELETE_WORKERS) as pool:
+            list(pool.map(send, batches))  # waits for every batch, and raises its first error
+    except Exception as exc:  # botocore raises ClientError, EndpointConnectionError, ...
+        raise SyncError(f"Delete in bucket {bucket!r} failed: {exc}") from exc
+
+
 def sync_directory(
     dist_dir: Path,
     bucket: str,
@@ -317,11 +363,15 @@ def sync_directory(
     dry_run: bool = False,
     log: Callable[[str], None] = lambda _msg: None,
     uploader: Callable[..., None] | None = None,
+    defer_deletes: bool = False,
 ) -> SyncPlan:
     """Sync ``dist_dir`` to ``bucket``; with ``dry_run``, only log what would change.
 
     ``uploader(dist_dir, bucket, local, keys, prefix)`` uploads the changed files, for
     example :func:`rclone_uploader`'s. By default, ``client`` uploads them.
+
+    With ``defer_deletes``, the sync uploads and deletes nothing: the caller gives
+    ``plan.deletes`` to :func:`delete_keys` later, for example after the cache purge.
     """
     dist_dir = Path(dist_dir)
     if not dist_dir.is_dir():
@@ -340,14 +390,8 @@ def sync_directory(
             uploader(dist_dir, bucket, local, plan.uploads, prefix)
         elif not dry_run:
             _upload(client, bucket, local, plan.uploads, prefix)
-        for start in range(0, len(plan.deletes), 1000):  # DeleteObjects takes <= 1000 keys
-            batch = plan.deletes[start : start + 1000]
-            for key in batch:
-                log(f"delete  {key}")
-            if not dry_run:
-                client.delete_objects(
-                    Bucket=bucket, Delete={"Objects": [{"Key": k} for k in batch], "Quiet": True}
-                )
+        if not defer_deletes:
+            delete_keys(client, bucket, plan.deletes, dry_run=dry_run, log=log)
     except SyncError:
         raise
     except Exception as exc:  # botocore raises ClientError, EndpointConnectionError, ...

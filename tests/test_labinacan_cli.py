@@ -49,12 +49,20 @@ def _deploy(monkeypatch, tmp_path, env, urls, rclone=None, extra=()):
     monkeypatch.setattr(r2.R2Config, "from_env", classmethod(lambda cls: "config"))
     monkeypatch.setattr(r2, "make_client", lambda config: seen.update(client=config) or "client")
 
-    def sync(dist, bucket, client, *, prefix, delete, dry_run, log, uploader):
-        seen["sync"] = (dist, bucket, client, prefix, delete, dry_run, log)
+    order = seen.setdefault("order", [])
+
+    def sync(dist, bucket, client, *, prefix, delete, dry_run, log, uploader, defer_deletes):
+        seen["sync"] = (dist, bucket, client, prefix, delete, dry_run, log, defer_deletes)
         seen["uploader"] = uploader
-        return SyncPlan(uploads=["p/a.html"])
+        order.append("sync")
+        return SyncPlan(uploads=["p/a.html"], deletes=["p/old.html"])
+
+    def delete(client, bucket, keys, *, dry_run, log):
+        seen["delete"] = (client, bucket, keys, dry_run, log)
+        order.append("delete")
 
     monkeypatch.setattr(r2, "sync_directory", sync)
+    monkeypatch.setattr(r2, "delete_keys", delete)
 
     def targets(plan, site_url, prefix):
         seen["targets"] = (site_url, prefix)
@@ -62,6 +70,7 @@ def _deploy(monkeypatch, tmp_path, env, urls, rclone=None, extra=()):
 
     def purge(zone, token, found):
         seen["purge"] = (zone, token, found)
+        order.append("purge")
 
     monkeypatch.setattr(r2, "purge_targets", targets)
     monkeypatch.setattr(r2, "purge_cloudflare_cache", purge)
@@ -72,24 +81,39 @@ def _deploy(monkeypatch, tmp_path, env, urls, rclone=None, extra=()):
     return result, seen
 
 
-def test_deploy_syncs_then_purges_the_changed_urls(monkeypatch, tmp_path):
+def test_deploy_syncs_then_purges_then_deletes(monkeypatch, tmp_path):
     env = {"CF_ZONE_ID": "z", "CF_API_TOKEN": "t"}
     result, seen = _deploy(monkeypatch, tmp_path, env, ["https://x.org/p/a.html"])
     assert result.exit_code == 0, result.output
     assert seen["client"] == "config"
-    assert seen["sync"] == (tmp_path, "b", "client", "p/", True, False, click.echo)
+    assert seen["sync"] == (tmp_path, "b", "client", "p/", True, False, click.echo, True)
     assert seen["targets"] == ("https://x.org/", "p/")
     assert seen["purge"] == ("z", "t", ["https://x.org/p/a.html"])
+    assert seen["delete"] == ("client", "b", ["p/old.html"], False, click.echo)
+    assert seen["order"] == ["sync", "purge", "delete"]
     assert result.output == (
         "Uploading with boto3\n"
-        "Uploaded 1, unchanged 0, deleted 0, derived skipped 0\n"
         "Purged 1 URLs from the Cloudflare cache\n"
+        "Uploaded 1, unchanged 0, deleted 1, derived skipped 0\n"
     )
+
+
+def test_deploy_still_deletes_with_no_purge_and_a_dry_run_says_would(monkeypatch, tmp_path):
+    result, seen = _deploy(monkeypatch, tmp_path, {}, ["u"], extra=["--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert seen["order"] == ["sync", "delete"] and seen["delete"][3] is True
+    assert result.output.endswith("Would upload 1, unchanged 0, deleted 1, derived skipped 0\n")
+
+
+def test_a_dry_run_counts_the_urls_that_it_would_purge(monkeypatch, tmp_path):
+    env = {"CF_ZONE_ID": "z", "CF_API_TOKEN": "t"}
+    result, seen = _deploy(monkeypatch, tmp_path, env, ["u", "v"], extra=["--dry-run"])
+    assert "Would purge 2 URLs\n" in result.output and "purge" not in seen
 
 
 def test_deploy_says_when_nothing_needs_a_purge(monkeypatch, tmp_path):
     result, seen = _deploy(monkeypatch, tmp_path, {"CF_ZONE_ID": "z", "CF_API_TOKEN": "t"}, [])
-    assert result.output.endswith("Nothing changed; no cache purge.\n") and "purge" not in seen
+    assert "Nothing changed; no cache purge.\n" in result.output and "purge" not in seen
 
 
 def test_deploy_purges_nothing_without_both_cloudflare_secrets(monkeypatch, tmp_path):
