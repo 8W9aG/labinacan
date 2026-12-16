@@ -199,7 +199,11 @@ def deploy_command(site_url_env: str, site_url: Callable[[], str | None]) -> cli
 
 
 def _deploy(dist_dir, bucket, prefix, delete, dry_run, site_url, uploader="boto") -> None:
-    """Sync ``dist_dir`` to the bucket, then purge the changed URLs from Cloudflare's cache.
+    """Sync ``dist_dir`` to the bucket, purge the changed URLs, then delete what is gone.
+
+    The deletes come last. R2 can take minutes for them, and until the purge the cache
+    serves the old pages. An object that waits for its delete is safe, because no new
+    page names it.
 
     Args:
         dist_dir: The built site.
@@ -210,14 +214,12 @@ def _deploy(dist_dir, bucket, prefix, delete, dry_run, site_url, uploader="boto"
         site_url: The public URL of the bucket's root, for the cache purge.
         uploader: ``rclone``, ``boto``, or ``auto`` for rclone when it is installed.
     """
-    import os
     import shutil
 
     from labinacan.sync.r2 import (
         R2Config,
+        delete_keys,
         make_client,
-        purge_cloudflare_cache,
-        purge_targets,
         rclone_uploader,
         sync_directory,
     )
@@ -230,12 +232,32 @@ def _deploy(dist_dir, bucket, prefix, delete, dry_run, site_url, uploader="boto"
     upload = rclone_uploader(config, rclone) if uploader != "boto" and rclone else None
     click.echo(f"Uploading with {'rclone' if upload else 'boto3'}")
     plan = sync_directory(dist_dir, bucket, client, prefix=prefix, delete=delete,
-                          dry_run=dry_run, log=click.echo, uploader=upload)  # fmt: skip
+                          dry_run=dry_run, log=click.echo, uploader=upload,
+                          defer_deletes=True)  # fmt: skip
+    _purge(plan, site_url, prefix, dry_run)
+    delete_keys(client, bucket, plan.deletes, dry_run=dry_run, log=click.echo)
     verb = "Would upload" if dry_run else "Uploaded"
     click.echo(
         f"{verb} {len(plan.uploads)}, unchanged {len(plan.unchanged)}, "
         f"deleted {len(plan.deletes)}, derived skipped {len(plan.skipped_derived)}"
     )
+
+
+def _purge(plan, site_url, prefix, dry_run) -> None:
+    """Purge the URLs that ``plan`` changed from Cloudflare's cache.
+
+    It purges nothing unless ``site_url``, ``CF_ZONE_ID`` and ``CF_API_TOKEN`` are all set.
+
+    Args:
+        plan: The sync's plan, with its uploads and its deletes.
+        site_url: The public URL of the bucket's root.
+        prefix: The key prefix inside the bucket.
+        dry_run: Only say how many URLs a purge would send.
+    """
+    import os
+
+    from labinacan.sync.r2 import purge_cloudflare_cache, purge_targets
+
     zone, token = os.environ.get("CF_ZONE_ID"), os.environ.get("CF_API_TOKEN")
     if not (site_url and zone and token):
         return

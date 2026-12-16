@@ -4,6 +4,12 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-16
+
+### Changed
+
+- `deploy` deletes after the cache purge, and sends its deletes in parallel (8W9aG/openinterpretability#13546). On 2026-12-15 a deploy spent 5.5 minutes in 3 `DeleteObjects` requests, 4.7 of them in the first, and the purge waited for all of them, so the cache served the old pages for that time. The new `sync.r2.delete_keys` deletes in batches of `DELETE_BATCH = 250` keys, `DELETE_WORKERS = 8` batches at once, and a failed batch raises `SyncError`. `sync_directory` uses it, and its new `defer_deletes` argument uploads and deletes nothing, so that `deploy` can upload, purge, then delete. An object that waits for its delete is safe: no new page and no new Pagefind entry file names it. The summary line `Uploaded N, ...` now comes after the deletes.
+
 ## [0.1.19] - 2026-12-10
 
 ### Fixed
