@@ -3,12 +3,13 @@
 import re
 import runpy
 import sys
+from pathlib import Path
 
 import pytest
 
 from labinacan import config as cfg
 from labinacan.site import build as site_build
-from labinacan.site.css import accent_colours
+from labinacan.site.css import accent_colours, build
 from tests.test_labinacan_config import PYPROJECT, restore  # noqa: F401  (a fixture)
 
 ACCENT = '\naccent = { 400 = "#34d399", 700 = "#047857" }\n'
@@ -233,3 +234,18 @@ def test_the_breadcrumb_reaches_the_section_index_from_a_draft(project, source, 
     for page in (root / "listed" / "index.html", root / "drafts" / "d" / "index.html"):
         href = re.search(BREADCRUMB.format(label), page.read_text()).group(1)
         assert (page.parent / href).resolve() == (root / "index.html").resolve(), page
+
+
+def test_the_stylesheet_styles_prose_in_light_and_dark(tmp_path):
+    """The typography plugin gives a ``prose`` block its styles (8W9aG/open-familyoffice#3297).
+
+    This runs the real Tailwind CLI, which the first run downloads to the user's cache.
+    """
+    site = tmp_path / "site"
+    site.mkdir()
+    page = '<div class="prose dark:prose-invert"><h1>A</h1><ul><li>b</li></ul></div>'
+    (site / "index.html").write_text(page)
+    cache = Path.home() / ".cache" / "labinacan" / "tailwind"
+    sheet = build(site, cache, {}).read_text()
+    assert ".prose{" in sheet and ".prose :where(ul):not(" in sheet.replace("\\", "")
+    assert ".dark\\:prose-invert{" in sheet

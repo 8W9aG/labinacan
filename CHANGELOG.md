@@ -4,6 +4,12 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-17
+
+### Fixed
+
+- The site's stylesheet styles `prose` blocks again (8W9aG/open-familyoffice#3297). The Play CDN loaded Tailwind's typography plugin, and the build with the standalone CLI (`site.css`) did not, so every page's Markdown had no heading sizes, no list bullets and no paragraph spacing. `css.config` now loads the plugins in `css.PLUGINS`, `@tailwindcss/typography`, which the CLI includes, so `prose` and `dark:prose-invert` have their rules.
+
 ## [0.1.20] - 2026-12-16
 
 ### Changed

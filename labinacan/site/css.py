@@ -83,8 +83,15 @@ def candidates(site: Path) -> set[str]:
     return found
 
 
+PLUGINS = ["@tailwindcss/typography"]
+"""The Tailwind plugins that the config loads. The standalone CLI includes them, so no Node
+is needed. The typography plugin gives the ``prose`` classes, which style each page's
+Markdown. The Play CDN loaded it, and without it a ``prose`` block has no styles
+(8W9aG/open-familyoffice#3297)."""
+
+
 def config(content: list[str], colours: dict[str, str]) -> str:
-    """The Tailwind config: the site's colours and fonts, and the files to scan.
+    """The Tailwind config: the site's colours and fonts, the files to scan and the plugins.
 
     Args:
         content: The files that Tailwind scans for class names.
@@ -96,11 +103,17 @@ def config(content: list[str], colours: dict[str, str]) -> str:
     Examples:
         >>> '"brand-700": "#047857"' in config([], {"brand-700": "#047857"})
         True
+        >>> 'require("@tailwindcss/typography")' in config([], {})
+        True
     """
     widths = {"column": f"{COLUMN_REM}rem", "page": f"{COLUMN_REM + 2}rem"}
     extend = {"colors": colours, "fontFamily": FONTS, "maxWidth": widths}
     theme = {"extend": extend}
-    return "module.exports = " + json.dumps({"content": content, "theme": theme}, indent=1) + ";\n"
+    # JSON can't hold a require() call: a marker takes its place, then the call replaces it.
+    marker = "@@plugins@@"
+    body = json.dumps({"content": content, "theme": theme, "plugins": marker}, indent=1)
+    plugins = "[" + ", ".join(f"require({json.dumps(name)})" for name in PLUGINS) + "]"
+    return "module.exports = " + body.replace(json.dumps(marker), plugins) + ";\n"
 
 
 def binary(cache: Path, system: tuple[str, str] | None = None) -> Path:
