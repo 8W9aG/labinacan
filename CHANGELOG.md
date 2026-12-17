@@ -4,6 +4,14 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-17
+
+### Changed
+
+- A build keeps each paper's PDF, and prints it again only when its inputs change (open-familyoffice#3339). The key is a SHA-256 of the print page (the paper, its inlined figures and its fonts), of `site/paper_pdf.py`'s source, and of Chrome's `--version` line. It holds no clock. A hit copies the kept file, and Chrome isn't started. The PDFs are files in `~/.cache/<command>/paper-pdf/`, the folder that `make -s cache-dir` prints and the deploy restores. `<PREFIX>_PDF_CACHE` moves the folder, or turns the cache off with `off`. After the papers, a build that ran with Chrome deletes each kept file that it didn't use.
+- The PDFs that aren't in the cache print in up to 3 threads at once, each with its own Chrome. `<PREFIX>_PDF_JOBS` changes the number. The pages are written after the prints, in the same order as before. The count line says how many PDFs came from the cache: `Printed 76 of 76 paper PDFs (75 from the cache).`
+- `paper_pdf.write_pdf` takes a `PdfCache` as a new last argument, which is optional.
+
 ## [0.1.24] - 2026-12-17
 
 ### Changed

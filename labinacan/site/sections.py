@@ -6,10 +6,13 @@ one gets the renderer and writes its pages (#6628).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import os
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from labinacan.config import env
 from labinacan.site.changelog_page import load_versions
 from labinacan.site.literature_pages import LITERATURE, load_reviews, render_reviews
 from labinacan.site.research import copy_assets, load_papers
@@ -78,12 +81,31 @@ def render_posts(render, posts_dir: Path | None, report) -> None:
     (render.output_dir / POSTS_FEED).write_bytes(feed.encode())  # UTF-8 on any locale
 
 
+# Caps the Chrome processes that print the papers' PDFs at once. Each one holds a few hundred
+# MB, and a deploy's build runs under a memory cap (open-familyoffice#4592).
+PDF_JOBS_ENV = env("PDF_JOBS")
+PDF_JOBS = 3
+
+
+def pdf_jobs(environ: Mapping[str, str] = os.environ) -> int:
+    """The number of PDFs to print at once: :data:`PDF_JOBS_ENV` if set, else :data:`PDF_JOBS`.
+
+    Examples:
+        >>> pdf_jobs({PDF_JOBS_ENV: "1"}), pdf_jobs({}), pdf_jobs({PDF_JOBS_ENV: "0"})
+        (1, 3, 1)
+    """
+    return max(1, int(environ.get(PDF_JOBS_ENV) or PDF_JOBS))
+
+
 def render_research(render, papers_dir: Path | None, report, pdfs: bool, index: dict) -> list:
     """Write the Research section: its index, each paper, their media and their PDFs.
 
-    A paper's PDF is printed before its page, so the page links it only if it exists.
-    When Chrome is found, one line counts the printed PDFs and names each paper that has
-    none, so that the build's log shows a missing PDF.
+    The PDFs are printed before the pages, so a page links its PDF only if it exists. A PDF
+    of an earlier build with the same print page comes from the cache folder
+    (:func:`labinacan.site.paper_pdf.cache_dir`). The others print in up to
+    :func:`pdf_jobs` threads, each of which runs one Chrome at a time (open-familyoffice#3339).
+    When Chrome is found, one line counts the PDFs, says how many came from the cache, and
+    names each paper that has none, so that the build's log shows a missing PDF.
 
     Args:
         render: The site's renderer.
@@ -95,23 +117,40 @@ def render_research(render, papers_dir: Path | None, report, pdfs: bool, index: 
     Returns:
         The papers, for the section's feed.
     """
-    from labinacan.site.paper_pdf import CHROME_ENV, chrome, write_pdf
+    from labinacan.site.paper_pdf import CHROME_ENV, PdfCache, cache_dir, chrome, write_pdf
 
     papers = load_papers(papers_dir, render.common["repo_url"])
     render("research/index.html", "research.html", papers=papers, **index)
     browser = chrome() if pdfs else None
     if pdfs and browser is None:
         print(f"No Chrome found (${CHROME_ENV}): the papers get no PDFs.")
-    printed, missing = [], []  # the slugs of the printed papers, and of the others
+    kept = PdfCache(cache_dir() if browser is not None else None)
+    printable = []  # each paper with a page of its own, and its built folder
     for paper in papers:
         report.pages.extend(copy_assets(papers_dir, paper, render.output_dir))
         if not paper.interactive:
             folder = render.output_dir / "research" / paper.slug
             folder.mkdir(parents=True, exist_ok=True)
-            pdf = write_pdf(render.env, folder, paper, render.common, browser)
-            render(f"research/{paper.href}", "paper.html", paper=paper, pdf=pdf)
-            (printed if pdf else missing).append(paper.slug)
+            printable.append((paper, folder))
+
+    def one(item: tuple) -> bool:
+        paper, folder = item
+        return write_pdf(render.env, folder, paper, render.common, browser, kept)
+
+    jobs = min(pdf_jobs(), len(printable))
+    if jobs <= 1:
+        written = [one(item) for item in printable]
+    else:  # the pool's threads end before any later part of the build forks (parallel.py)
+        with ThreadPoolExecutor(jobs) as pool:
+            written = list(pool.map(one, printable))
+    printed, missing = [], []  # the slugs of the papers with a PDF, and of the others
+    for (paper, _), pdf in zip(printable, written, strict=True):
+        render(f"research/{paper.href}", "paper.html", paper=paper, pdf=pdf)
+        (printed if pdf else missing).append(paper.slug)
     if browser is not None:  # the count goes in the build's log (#6723)
+        kept.prune()  # only after every paper, so no PDF of this build is deleted
         no_pdf = f" No PDF: {', '.join(missing)}." if missing else ""
-        print(f"Printed {len(printed)} of {len(printed) + len(missing)} paper PDFs.{no_pdf}")
+        reused = f" ({kept.reused} from the cache)" if kept.folder is not None else ""
+        print(f"Printed {len(printed)} of {len(printed) + len(missing)} paper PDFs"
+              f"{reused}.{no_pdf}")  # fmt: skip
     return papers

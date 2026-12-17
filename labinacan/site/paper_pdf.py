@@ -7,21 +7,34 @@ CSS (their colour variables and the transforms of moving marks) as the site does
 reduced motion forced on, each animated figure prints its resting frame.
 
 A machine with no Chrome builds no PDFs, and the paper pages then show no PDF link.
+
+Printing is the slowest part of a build, so each PDF is kept in a cache folder by a key
+(open-familyoffice#3339). The key is a hash of the print page, which holds the figures and
+the fonts, of this module's source, and of Chrome's version. A later build with the same
+key copies the kept file and doesn't start Chrome. The key holds no clock, so the same
+inputs give the same file.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
 import re
 import shutil
 import subprocess
+import threading
+from contextlib import suppress
 from functools import cache
 from pathlib import Path
 
-from labinacan.config import env
+from labinacan.cache import cache_root
+from labinacan.config import config, env
 
 CHROME_ENV = env("CHROME")
+# Moves the PDF cache, or turns it off with "off", "0", "false" or "" (labinacan.cache).
+PDF_CACHE_ENV = env("PDF_CACHE")
+PDF_CACHE_NAME = "paper-pdf"  # the cache's folder in the project's cache folder
 # Where Chrome or Chromium usually is: macOS, then Linux (GitHub's runners have google-chrome).
 CHROME_PATHS = (
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -51,6 +64,105 @@ PRINT_PAGE = "paper-print.html"
 PDF_NAME = "paper.pdf"
 TIMEOUT_S = 120
 ATTEMPTS = 2  # one print and one retry (#6723)
+VERSION_TIMEOUT_S = 30
+
+
+def cache_dir() -> Path | None:
+    """The PDF cache's folder: ``$<PREFIX>_PDF_CACHE``, else ``~/.cache/<command>/paper-pdf``.
+
+    ``~/.cache/<command>`` is the folder that ``make -s cache-dir`` prints, which the deploy
+    restores and saves. Returns ``None`` when the variable turns the cache off.
+    """
+    return cache_root(PDF_CACHE_ENV, PDF_CACHE_NAME, Path.home() / ".cache" / config().command)
+
+
+@cache
+def chrome_version(browser: str) -> str:
+    """Chrome's version line, for the cache key. ``browser`` itself when Chrome gives none."""
+    try:
+        done = subprocess.run([browser, "--version"], capture_output=True,
+                              timeout=VERSION_TIMEOUT_S, check=False)  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired):
+        return browser
+    return done.stdout.decode("utf-8", "replace").strip() or browser
+
+
+def pdf_key(page: bytes, version: str) -> str:
+    """The cache key of a PDF: a hash of its print page, of this module and of Chrome's version.
+
+    The print page holds the paper, its figures and its fonts. This module's source holds
+    Chrome's arguments and the way the page is made.
+    """
+    digest = hashlib.sha256()
+    for part in (page, Path(__file__).read_bytes(), version.encode("utf-8")):
+        digest.update(hashlib.sha256(part).digest())
+    return digest.hexdigest()
+
+
+class PdfCache:
+    """The PDFs of earlier builds, as ``<key>.pdf`` files in ``folder``.
+
+    One build uses one cache from several threads. It counts what it copied and what it
+    printed. :meth:`prune` then deletes each file that the build did not use, so the folder
+    holds only the PDFs of the newest build.
+    """
+
+    def __init__(self, folder: Path | None) -> None:
+        self.folder = folder
+        self.reused = 0  # PDFs copied from the cache
+        self.printed = 0  # PDFs printed by Chrome
+        self._used: set[str] = set()
+        self._lock = threading.Lock()
+
+    def fetch(self, key: str, pdf: Path) -> bool:
+        """Copy the PDF kept for ``key`` to ``pdf``. False when there is none, or it is damaged."""
+        if self.folder is None:
+            return False
+        kept = self.folder / f"{key}.pdf"
+        try:
+            if not is_pdf(kept):
+                return False
+            shutil.copyfile(kept, pdf)
+        except OSError:  # another build pruned it after the check: print it instead
+            return False
+        with self._lock:
+            self._used.add(kept.name)
+            self.reused += 1
+        return True
+
+    def store(self, key: str, pdf: Path) -> None:
+        """Keep a copy of the printed ``pdf`` for ``key``, and count the print.
+
+        The copy goes to a temporary name first, so a stopped build leaves no half file.
+        A failed copy only means a print the next time.
+        """
+        with self._lock:
+            self.printed += 1
+        if self.folder is None:
+            return
+        kept = self.folder / f"{key}.pdf"
+        part = self.folder / f"{key}.{os.getpid()}.{threading.get_ident()}.part"
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(pdf, part)
+            os.replace(part, kept)
+        except OSError:
+            with suppress(OSError):  # the folder itself may be what failed
+                part.unlink(missing_ok=True)
+            return
+        with self._lock:
+            self._used.add(kept.name)
+
+    def prune(self) -> int:
+        """Delete each file in the folder that this build did not use. Returns their number."""
+        if self.folder is None or not self.folder.is_dir():
+            return 0
+        gone = 0
+        for path in self.folder.iterdir():
+            if path.is_file() and path.name not in self._used:
+                path.unlink(missing_ok=True)
+                gone += 1
+        return gone
 
 
 def chrome() -> str | None:
@@ -188,18 +300,31 @@ def print_body(body: str, folder: Path) -> str:
     return raise_superscripts(_FIGURE.sub(inline, body)).replace("\ufffd", "\\ufffd")
 
 
-def write_pdf(env, folder: Path, paper, common: dict, browser: str | None) -> bool:
+def write_pdf(
+    env, folder: Path, paper, common: dict, browser: str | None, pdfs: PdfCache | None = None
+) -> bool:
     """Write ``paper.pdf`` in ``folder``, the paper's built folder. True when it was written.
 
-    ``env`` is the site's Jinja environment and ``common`` its site-wide context.
+    ``env`` is the site's Jinja environment and ``common`` its site-wide context. With
+    ``pdfs``, a PDF kept for the same print page is copied, and Chrome is not started. A
+    new print is kept there for the next build. Several threads can call this at once,
+    each for its own paper.
     """
     if browser is None:
         return False
     page = folder / PRINT_PAGE
     template = env.get_template("paper_print.html")
     body = print_body(paper.body, folder)
-    page.write_text(template.render(**common, paper=paper, body=body, font_faces=font_faces()))
+    html = template.render(**common, paper=paper, body=body, font_faces=font_faces())
+    pdf = folder / PDF_NAME
+    key = pdf_key(html.encode("utf-8"), chrome_version(browser)) if pdfs is not None else ""
+    if pdfs is not None and pdfs.fetch(key, pdf):
+        return True
+    page.write_text(html, encoding="utf-8")
     try:
-        return print_pdf(page, folder / PDF_NAME, browser)
+        printed = print_pdf(page, pdf, browser)
     finally:
         page.unlink(missing_ok=True)
+    if printed and pdfs is not None:
+        pdfs.store(key, pdf)
+    return printed
