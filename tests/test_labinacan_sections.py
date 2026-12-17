@@ -214,8 +214,9 @@ def test_research_passes_each_paper_to_its_assets_pdf_and_page(tmp_path, monkeyp
                         lambda d, item, out: [(d, item, out)])  # fmt: skip
     monkeypatch.setattr(paper_pdf, "chrome", lambda: chromes.append(1) or "chrome")
 
-    def write_pdf(env, folder, item, common, browser):
+    def write_pdf(env, folder, item, common, browser, kept):
         seen["pdf"] = (env, folder, item, common, browser)
+        seen["kept"] = kept
         return "p.pdf"
 
     monkeypatch.setattr(paper_pdf, "write_pdf", write_pdf)
@@ -225,6 +226,7 @@ def test_research_passes_each_paper_to_its_assets_pdf_and_page(tmp_path, monkeyp
     assert seen["load"] == (tmp_path / "papers", "https://x.org/r") and chromes == [1]
     assert report.pages == [(tmp_path / "papers", paper, tmp_path)]
     assert seen["pdf"] == ("env", tmp_path / "research" / "p", paper, render.common, "chrome")
+    assert isinstance(seen["kept"], paper_pdf.PdfCache) and seen["kept"].folder is None  # off
     assert render.pages[-1] == (
         "research/p/index.html",
         "paper.html",
