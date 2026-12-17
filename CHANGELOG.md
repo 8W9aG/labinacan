@@ -4,6 +4,12 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.28] - 2026-12-17
+
+### Changed
+
+- A forked child of the build saves the personal-data matches that it finds (openinterpretability#13791). The page workers of `site.parallel.render_in_parallel` and the child of `site.parallel.in_background` call `site.pii.save_spans()` before they return. Before, only the parent saved its matches, so a child's matches were lost when it exited, and each build searched the same text again. A project no longer needs its own save in each child.
+
 ## [0.1.27] - 2026-12-17
 
 ### Changed

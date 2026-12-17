@@ -13,6 +13,10 @@ Each fork happens under ``gc.freeze()`` (#4592). A child shares its parent's mem
 it writes to a page. The garbage collector writes to every object that it visits, so
 without the freeze each worker slowly copies the whole tree. Frozen objects are never
 visited. After the fork, the parent unfreezes, so its own collections see them again.
+
+A child keeps the personal-data matches that it finds (:mod:`labinacan.site.pii`). Only
+the parent's build saves its own matches. So each child saves its matches to the cache
+file before it returns, and the next build does not search the same text again.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ from typing import Any, TypeVar
 
 from labinacan.config import env
 from labinacan.progress import Progress
+from labinacan.site import pii
 
 T = TypeVar("T")
 
@@ -102,6 +107,7 @@ def _render_share(share: int, jobs: int) -> list[tuple[int, Path]]:
         page(*items[i])
         written += [(i, path) for path in render.report.pages[before:]]
         progress.step()
+    pii.save_spans()  # the parent cannot see this child's matches
     return written
 
 
@@ -137,7 +143,9 @@ def _send_result(fn: Callable[[], Any], writer) -> None:
     import traceback
 
     try:
-        writer.send((True, fn()))
+        value = fn()
+        pii.save_spans()  # the parent cannot see this child's matches
+        writer.send((True, value))
     except BaseException:  # noqa: BLE001  (the parent re-raises it)
         writer.send((False, traceback.format_exc()))
     finally:
