@@ -47,7 +47,7 @@ def test_a_card_may_grow_until_it_leaves_its_margin():
     assert 'data-callout-growth="{{ callout_growth }}"' in template
 
 
-def _map(tmp_path):
+def _map(tmp_path, paper='"Paper"'):
     """The SVG of a rendered literature map, with one review of each status and one queued."""
     folder = tmp_path / "literature"
     folder.mkdir()
@@ -57,7 +57,7 @@ def _map(tmp_path):
         "# Literature review\n\n## Topic\n\n" + "\n".join(rows) + "\n"
     )
     for name in reviews:
-        text = f'# "Paper" {name} & more\n\n## Summary\n\nAbout {name}.\n'
+        text = f"# {paper} {name} & more\n\n## Summary\n\nAbout {name}.\n"
         (folder / f"{name}.md").write_text(text)
     placed = [{"name": name, "x": 0.2 + i / 5, "y": 0.5, "region": 1, "neighbours": [],
                "sha256": hashlib.sha256(map_text(folder / f"{name}.md").encode()).hexdigest()}
@@ -89,3 +89,16 @@ def test_the_hover_card_shows_on_keyboard_focus_too():
     theme = (TEMPLATES / "_map_theme.html").read_text(encoding="utf-8")
     for event in ("mouseenter", "focus"):
         assert f'a.addEventListener("{event}", function () {{ show(a); }});' in theme
+
+
+def test_a_cut_callout_title_shows_in_full_on_the_hover_card(tmp_path):
+    title = "Measuring Mutual Fund Performance with Characteristic-Based Benchmarks"
+    svg = _map(tmp_path, title)
+    (card,) = (g for g in svg.iter("g") if g.get("data-for"))
+    lines = [t.text for t in card.iter("text")]
+    assert lines[2].endswith("…") and len(lines) == 4  # 3 of the title, and the credit
+    (dot,) = (a for a in svg.iter("a") if a.get("data-name") == card.get("data-for"))
+    assert dot.get("data-title") == f"{title} a & more"
+    theme = (TEMPLATES / "_map_theme.html").read_text(encoding="utf-8")
+    assert 'querySelectorAll(".callout [data-for]")' in theme
+    assert 'g.addEventListener("mouseenter", function () { show(a); });' in theme
