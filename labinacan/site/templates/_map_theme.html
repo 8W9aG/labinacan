@@ -4,6 +4,8 @@
    .map-card. Each mark is an <a> with data-x, data-y, data-title and data-status, and may
    have data-credit, data-why, data-name and data-near. A mark with data-cluster lights its
    whole region on focus, and the .region path with the same data-region (#4578).
+   A mark's name for screen readers is its aria-label. It has no <title>, which browsers
+   show as a tooltip on top of the .map-card (8W9aG/labinacan#23).
    The map fills the width, so its marks scale with the page. A group with the class
    map-fixed keeps its size in CSS pixels, so its text stays at its font-size on every
    screen (#5666). The script sets --map-unscale on the svg to

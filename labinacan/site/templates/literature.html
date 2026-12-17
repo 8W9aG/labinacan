@@ -25,7 +25,7 @@
       {% for q in queued %}<circle cx="{{ q.cx }}" cy="{{ q.cy }}" r="10" class="f{{ q.slot }}"/>{% endfor %}
     </g>
     <g class="map-links" stroke-width="1" style="stroke: var(--ink)" opacity="0.6"></g>
-    {% for q in queued %}<a href="{{ repo_url }}/issues/{{ q.number }}" class="queued" data-title="{{ q.title }}" data-status="queued, #{{ q.number }}" data-x="{{ q.cx }}" data-y="{{ q.cy }}"><title>Queued: {{ q.title }} (#{{ q.number }})</title><circle cx="{{ q.cx }}" cy="{{ q.cy }}" r="2.6" class="f{{ q.slot }}" opacity="0.8"/></a>{% endfor %}
+    {% for q in queued %}<a href="{{ repo_url }}/issues/{{ q.number }}" class="queued" data-title="{{ q.title }}" data-status="queued, #{{ q.number }}" data-x="{{ q.cx }}" data-y="{{ q.cy }}" aria-label="Queued: {{ q.title }} (#{{ q.number }})"><circle cx="{{ q.cx }}" cy="{{ q.cy }}" r="2.6" class="f{{ q.slot }}" opacity="0.8"/></a>{% endfor %}
     {% for c in callouts %}
     <g class="callout" aria-hidden="true">
       <line x1="{{ c.point.cx }}" y1="{{ c.point.cy }}" x2="{{ c.anchor[0] }}" y2="{{ c.anchor[1] }}" stroke-width="1" style="stroke: var(--lead)"/>
@@ -36,7 +36,7 @@
     {% endfor %}
     {% for p in points %}
     {% set cx, cy = p.cx, p.cy %}
-    <a href="{{ p.name }}.html" data-name="{{ p.name }}" data-near="{{ p.neighbours | join(' ') }}" data-x="{{ cx }}" data-y="{{ cy }}" data-title="{{ p.title }}" data-credit="{{ p.credit }}" data-status="{{ p.status }}" data-why="{{ p.why }}"><title>{{ p.title }} ({{ p.status }})</title>
+    <a href="{{ p.name }}.html" data-name="{{ p.name }}" data-near="{{ p.neighbours | join(' ') }}" data-x="{{ cx }}" data-y="{{ cy }}" data-title="{{ p.title }}" data-credit="{{ p.credit }}" data-status="{{ p.status }}" data-why="{{ p.why }}" aria-label="{{ p.title }} ({{ p.status }})">
       {% if p.status == "used" %}<circle cx="{{ cx }}" cy="{{ cy }}" r="{{ 6 if p.name in called else 5 }}" class="paper f{{ p.slot }}{{ ' called' if p.name in called }}"/>
       {% elif p.status == "planned" %}<path d="M{{ cx }} {{ cy - 6 }} L{{ cx + 6 }} {{ cy + 4.5 }} L{{ cx - 6 }} {{ cy + 4.5 }} Z" class="paper f{{ p.slot }}"/>
       {% else %}<rect x="{{ cx - 4.5 }}" y="{{ cy - 4.5 }}" width="9" height="9" class="paper f{{ p.slot }}"/>{% endif %}
