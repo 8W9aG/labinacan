@@ -63,23 +63,31 @@ FONTS = {
 }
 
 
+# Two patterns, not one with two alternatives: a pattern that starts with a fixed text
+# finds it fast, and a case-insensitive alternative made the whole scan slow (#13791).
+ATTRIBUTE = re.compile(r'class="([^"]*)"')
 # Any case, and anything between "</script" and ">": a missed script would miss its classes.
-CLASSES = re.compile(r'class="([^"]*)"|<script\b[^>]*>(.*?)</script\b[^>]*>', re.S | re.I)
+SCRIPT = re.compile(r"<script\b[^>]*>(.*?)</script\b[^>]*>", re.S | re.I)
 WORD = re.compile(r"[^\s\"'`<>=]+")
 
 
 def candidates(site: Path) -> set[str]:
     """The words in the class attributes and scripts of every page and script under ``site``.
 
-    These hold every class name a page uses, including those that a script adds.
+    These hold every class name a page uses, including those that a script adds. Most class
+    attributes are the same on many pages. So the scan first collects each different text
+    once, then splits each text into words once.
     """
-    found: set[str] = set()
+    texts: set[str] = set()
     for path in site.rglob("*.html"):
-        text = path.read_text(encoding="utf-8", errors="replace")
-        for attr, script in CLASSES.findall(text):
-            found.update(WORD.findall(attr or script))
+        page = path.read_text(encoding="utf-8", errors="replace")
+        texts.update(ATTRIBUTE.findall(page))
+        texts.update(SCRIPT.findall(page))
     for path in site.rglob("*.js"):
-        found.update(WORD.findall(path.read_text(encoding="utf-8", errors="replace")))
+        texts.add(path.read_text(encoding="utf-8", errors="replace"))
+    found: set[str] = set()
+    for text in texts:
+        found.update(WORD.findall(text))
     return found
 
 

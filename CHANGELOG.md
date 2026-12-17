@@ -4,6 +4,12 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.26] - 2026-12-17
+
+### Changed
+
+- The stylesheet build reads a site's class names in about a third of the time, and finds the same names (8W9aG/openinterpretability#13791). `site.css.candidates` searched each page with one case-insensitive pattern of two alternatives, and split each match into words. On a site of 26,003 pages (4.3 GB), that took 96 s of the step's 100 s. It now searches with two patterns, `ATTRIBUTE` and `SCRIPT`, collects each different text once, and splits each text once. On the same site, the scan takes 35 s and finds the same 139,219 words. Of the 35 s, about 16 s is the time to read the pages. `CLASSES` is gone.
+
 ## [0.1.25] - 2026-12-17
 
 ### Changed
