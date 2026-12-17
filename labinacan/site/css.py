@@ -64,7 +64,7 @@ FONTS = {
 
 
 # Two patterns, not one with two alternatives: a pattern that starts with a fixed text
-# finds it fast, and a case-insensitive alternative made the whole scan slow (#13791).
+# finds it fast, and a case-insensitive alternative made the whole scan slow.
 ATTRIBUTE = re.compile(r'class="([^"]*)"')
 # Any case, and anything between "</script" and ">": a missed script would miss its classes.
 SCRIPT = re.compile(r"<script\b[^>]*>(.*?)</script\b[^>]*>", re.S | re.I)
@@ -95,7 +95,7 @@ PLUGINS = ["@tailwindcss/typography"]
 """The Tailwind plugins that the config loads. The standalone CLI includes them, so no Node
 is needed. The typography plugin gives the ``prose`` classes, which style each page's
 Markdown. The Play CDN loaded it, and without it a ``prose`` block has no styles
-(8W9aG/open-familyoffice#3297)."""
+(open-familyoffice#3297)."""
 
 
 def config(content: list[str], colours: dict[str, str]) -> str:

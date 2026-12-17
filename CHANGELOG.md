@@ -4,6 +4,12 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.27] - 2026-12-17
+
+### Changed
+
+- The package's comments name no GitHub owner. `site/css.py` and `templates/_map_theme.html` named the owner of the projects that cite an issue. A project's check that no generic file holds one of its own values (such as its maintainer's handle) failed on them. A comment now names only the repository and the issue, such as `open-familyoffice#3297`.
+
 ## [0.1.26] - 2026-12-17
 
 ### Changed
