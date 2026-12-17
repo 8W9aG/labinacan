@@ -4,6 +4,12 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-17
+
+### Changed
+
+- `python -m labinacan.literature_map` is faster, and writes the same map (#11). The new `literature_map_embed` keeps each text's embedding in `~/.cache/<command>/`, by the model and the text's SHA-256, so only a new or changed text is embedded, and PyTorch isn't loaded when none is. The model loads from the local Hugging Face cache without asking the Hub, when it is there. The 32 seeds run in up to `MAX_JOBS = 4` processes, and `layouts` has the new argument `jobs`.
+
 ## [0.1.23] - 2026-12-17
 
 ### Changed

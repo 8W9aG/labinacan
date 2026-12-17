@@ -2,11 +2,13 @@
 
 import hashlib
 import json
+import os
 from collections import Counter
 
 import pytest
 
 from labinacan import literature_map as lm
+from labinacan import literature_map_embed as lme
 from labinacan import literature_map_io as io
 from labinacan.site.literature_pages import LITERATURE, MAP, map_text
 
@@ -157,6 +159,23 @@ def test_layouts_builds_one_layout_per_seed_in_order():
     assert built == [(3, "v", ["a"], 1), (1, "v", ["a"], 1), (2, "v", ["a"], 1)]
 
 
+def _pid(vectors, names, reviewed, seed):
+    """A stand-in for lm.arrange that a new process can import."""
+    return seed, vectors, names, reviewed, os.getpid()
+
+
+def test_parallel_layouts_keep_the_order_of_the_seeds():
+    built = lm.layouts("v", ["a"], 1, seeds=(3, 1, 2), build=_pid, jobs=2)
+    assert [row[:4] for row in built] == [(seed, "v", ["a"], 1) for seed in (3, 1, 2)]
+    assert os.getpid() not in {row[4] for row in built}
+
+
+def test_the_jobs_are_one_per_cpu_up_to_a_limit(monkeypatch):
+    for cpus, jobs in ((None, 1), (1, 1), (2, 2), (64, lm.MAX_JOBS)):
+        monkeypatch.setattr(os, "cpu_count", lambda cpus=cpus: cpus)
+        assert lm.job_count() == jobs
+
+
 def test_a_one_region_layout_never_wins_over_a_layout_with_regions():
     """One region always has compactness 1.0, but it is not a map."""
     layouts = {4577: (["r1"], 1.0), 1: (["r1", "r2"], 0.8513), 2: (["r1"] * 8, 0.6823)}
@@ -207,7 +226,7 @@ def test_main_embeds_the_reviews_and_the_queue_and_writes_the_map(monkeypatch, t
     seen = {}
 
     class Model:
-        def __init__(self, name, device):
+        def __init__(self, name, device, local_files_only=False):
             seen["model"] = (name, device)
 
         def encode(self, texts, normalize_embeddings):
@@ -223,7 +242,8 @@ def test_main_embeds_the_reviews_and_the_queue_and_writes_the_map(monkeypatch, t
     two = [*rows, {**rows[0], "number": 2}]  # the median counts layouts with 2 regions
     tried = [(4577, points, [1, 1, 1], two, 0.9), (1, points, [1, 1, 1], two, 0.5),
              (2, points, [1, 1, 1], two, 0.7), (3, points, [1, 1, 1], rows, 1.0)]  # fmt: skip
-    monkeypatch.setattr(lm, "layouts", lambda v, n, r: tried)
+    monkeypatch.setattr(lme, "cache_dir", lambda: tmp_path / "cache")
+    monkeypatch.setattr(lm, "layouts", lambda v, n, r, jobs: tried)
     lm.main()
     data = json.loads((folder / MAP).read_text())
     assert seen["model"] == (lm.MODEL, "cpu") and seen["q"] == ("o/r", "lit")
@@ -253,6 +273,10 @@ def test_the_real_layout_names_each_region_after_a_section(monkeypatch, tmp_path
     assert seed == 1 and len(region_of) == 20 and 0 <= compact <= 1
     assert all(not r["name"].startswith("Region ") for r in rows)
     assert {r["number"] for r in rows} == set(region_of)
+    # Other processes give the same layouts (#11).
+    serial, parallel = (lm.layouts(vectors, names, 12, seeds=(1, 2), jobs=jobs) for jobs in (1, 2))
+    for one, two in zip(serial, parallel, strict=True):
+        assert np.array_equal(one[1], two[1]) and (one[0], *one[2:]) == (two[0], *two[2:])
 
 
 def test_one_review_sits_in_the_middle_with_no_neighbours():

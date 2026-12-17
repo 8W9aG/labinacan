@@ -22,6 +22,10 @@ neighbour links, which chooses the colours (:func:`labinacan.site.cluster_map.to
 Each review keeps its :data:`NEIGHBOURS` nearest reviews by cosine, which the map links on
 hover.
 
+A text is embedded once, and its embedding is kept on disk
+(:mod:`labinacan.literature_map_embed`). The seeds run in parallel processes. Neither
+changes the map (#11).
+
 The heavy libraries are in the ``map`` extra, and each function imports them when it runs,
 so the package imports without them. Run it in the project's root after adding or changing
 a review::
@@ -38,8 +42,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import multiprocessing
+import os
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 
+from labinacan.literature_map_embed import MODEL, embed
 from labinacan.literature_map_io import (  # noqa: F401 (the package's names for them)
     COMMAND,
     MIN_MEDIAN_COMPACT,
@@ -52,7 +60,6 @@ from labinacan.literature_map_io import (  # noqa: F401 (the package's names for
 from labinacan.site.cluster_map import SLOTS
 from labinacan.site.literature_pages import LITERATURE, MAP, map_text, sections
 
-MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 # UMAP's and Leiden's seeds, tried in order: one page can reshuffle one seed's map. The
 # median of 32 seeds changes less than one seed when one page is added.
 SEEDS = (4577, *range(1, 32))
@@ -61,6 +68,7 @@ KNN = 10  # neighbours per paper in the graph that Leiden clusters
 MIN_REVIEWS = 3  # a community with fewer reviews merges into its closest one
 LOCAL = 8  # neighbours on the 2-D map that smooth a point's region and say which regions touch
 NEIGHBOURS = 3
+MAX_JOBS = 4  # the most processes: each spends seconds on starting UMAP, so 8 are no faster
 
 
 def layout(vectors, seed: int):
@@ -446,7 +454,12 @@ def arrange(vectors, names: list[str], reviewed: int, seed: int) -> tuple:
     return seed, points, region_of, region_rows, compactness(points, region_of)
 
 
-def layouts(vectors, names: list[str], reviewed: int, seeds=SEEDS, build=arrange) -> list:
+def job_count() -> int:
+    """The processes to lay the seeds out with: one per CPU, at most :data:`MAX_JOBS`."""
+    return min(MAX_JOBS, os.cpu_count() or 1)
+
+
+def layouts(vectors, names: list[str], reviewed: int, seeds=SEEDS, build=arrange, jobs=1) -> list:
     """The layout of each seed, in the order of ``seeds``.
 
     Args:
@@ -454,12 +467,20 @@ def layouts(vectors, names: list[str], reviewed: int, seeds=SEEDS, build=arrange
         names: The reviews' names.
         reviewed: The number of reviews.
         seeds: The seeds, in order.
-        build: Makes one layout (:func:`arrange`).
+        build: Makes one layout (:func:`arrange`). With more than one job, it must be a
+            function of a module, because each process imports it.
+        jobs: The processes to run at once. 1 runs every seed in this process.
 
     Returns:
-        One layout for each seed, as :func:`arrange` returns it.
+        One layout for each seed, as :func:`arrange` returns it. ``jobs`` doesn't change it.
     """
-    return [build(vectors, names, reviewed, seed) for seed in seeds]
+    if jobs == 1:
+        return [build(vectors, names, reviewed, seed) for seed in seeds]
+    # A fork of a process that holds PyTorch's threads can hang, so each process starts new.
+    spawn = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(min(jobs, len(seeds)), mp_context=spawn) as pool:
+        waiting = [pool.submit(build, vectors, names, reviewed, seed) for seed in seeds]
+        return [layout.result() for layout in waiting]
 
 
 def kept(tried: list) -> tuple:
@@ -514,18 +535,14 @@ def most_compact(vectors, names: list[str], reviewed: int, seeds=SEEDS, build=ar
 
 def main() -> None:
     """Embed the reviews and the queue, lay them out, group them, and write the map."""
-    import numpy as np
-    from sentence_transformers import SentenceTransformer
-
     reviews = [p for p in sorted(LITERATURE.glob("*.md")) if map_text(p) is not None]
     texts = [map_text(p) for p in reviews]
     queue = queued(*queue_source())
-    model = SentenceTransformer(MODEL, device="cpu")
-    vectors = model.encode(texts + [q["text"] for q in queue], normalize_embeddings=True)
+    vectors = embed(texts + [q["text"] for q in queue])
     names = [p.stem for p in reviews]
-    tried = layouts(vectors, names, len(reviews))
+    tried = layouts(vectors, names, len(reviews), jobs=job_count())
     seed, points, region_of, region_rows, compact = kept(tried)
-    near = neighbours(np.asarray(vectors[: len(reviews)]), names)
+    near = neighbours(vectors[: len(reviews)], names)
     rows = [
         {"name": name, "x": round(float(x), 4), "y": round(float(y), 4),
          "sha256": hashlib.sha256(text.encode()).hexdigest(), "region": region,
