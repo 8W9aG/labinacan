@@ -4,6 +4,12 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.22] - 2026-12-17
+
+### Fixed
+
+- On the literature map, the browser's own tooltip no longer covers the map's hover card (#23). Each dot's link had an SVG `<title>`, which browsers show as a tooltip. The link now has the same text in an `aria-label`, so its name for screen readers is unchanged. The hover card still shows on keyboard focus.
+
 ## [0.1.21] - 2026-12-17
 
 ### Fixed
