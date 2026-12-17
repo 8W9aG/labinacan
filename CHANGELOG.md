@@ -4,6 +4,17 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-17
+
+### Changed
+
+- Hovering over a callout card of the literature map shows its paper's hover card, with the full title (#22).
+
+### Fixed
+
+- The text of the literature map's callout cards stays inside the cards (#22). Titles wrapped at 30 characters, whatever their width. They now wrap by width, with the new `site.text_width`, which holds each character's widest advance in the common system fonts. A word wider than a line breaks at its hyphens, or is set smaller when it has none.
+- A callout title longer than 3 lines ends with "…". The rest was dropped with no sign. A credit that is still too wide as "First author et al., year" is cut the same way, authors joined with "&" are now shortened too, and a credit with one author never gets "et al.".
+
 ## [0.1.22] - 2026-12-17
 
 ### Fixed

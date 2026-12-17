@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
-import textwrap
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,11 +31,15 @@ from labinacan.site.literature_pages import (
     sections,
 )
 from labinacan.site.pii import redact_text
+from labinacan.site.text_width import ITALIC, cut, text_width, wrap
 
 WIDTH, HEIGHT = 1000, 720  # the map's viewBox, in SVG units
 LEFT, RIGHT, TOP, BOTTOM = 230, 770, 40, 680  # where the dots go; the cards take the margins
 CARD_W, CARD_X = 196, 14  # a callout card's width, and its gap from the map's edge
-CARD_LINE, CARD_CHARS, CARD_LINES = 14, 30, 3  # its title's line height, wrap width and lines
+CARD_LINE, CARD_LINES = 14, 3  # its title's line height, and the most lines
+CARD_PAD = 10  # the space on each side of a card's text
+CARD_INNER = CARD_W - 2 * CARD_PAD  # the widest that a line of a card may be (#22)
+TITLE_SIZE, CREDIT_SIZE = 11.5, 11  # the font sizes of a card's bold title and italic credit
 CARDS_PER_SIDE = 8  # the most callout cards on each side of the map (#5798)
 # Index sections of background: architectures, activations, optimisers and datasets. Their
 # reviews are cited often, as tools, but the cards are for the work the research builds on.
@@ -94,6 +98,13 @@ class Callout:
         """The paper's authors and year, short enough for one card line."""
         return short_credit(self.point.credit)
 
+    def title_size(self, line: str) -> float:
+        """The font size of a title line: smaller for one long word that can't break."""
+        full = text_width(line, TITLE_SIZE)
+        if full <= CARD_INNER:
+            return TITLE_SIZE
+        return math.floor(100 * TITLE_SIZE * CARD_INNER / full) / 100
+
     @property
     def height(self) -> float:
         """The card's height: its title lines, its credit line and padding."""
@@ -111,13 +122,30 @@ class Callout:
         return side, self.y + self.height / 2
 
 
-def short_credit(credit: str, width: int = CARD_CHARS) -> str:
-    """``credit`` as "First author et al., year" when it is wider than a card line."""
-    if len(credit) <= width or "," not in credit:
-        return credit
-    authors, year = credit.rsplit(",", 1)
-    first = authors.replace(" and ", ", ").split(",")[0].strip()
-    return f"{first} et al.,{year}"
+def short_credit(credit: str) -> str:
+    """``credit`` as "First author et al., year" when it is wider than a card line.
+
+    A credit that is still too wide, or that has one author, is cut with "…".
+
+    Examples:
+        >>> short_credit("Fama & French, 1993")
+        'Fama & French, 1993'
+        >>> short_credit("Daniel, Grinblatt, Titman & Wermers, 1997")
+        'Daniel et al., 1997'
+        >>> short_credit("Board of Governors of the Federal Reserve System, 2020")
+        'Board of Governors of the…'
+    """
+
+    def fits(text: str) -> bool:
+        """Whether ``text`` fits on a card line."""
+        return text_width(text, CREDIT_SIZE, ITALIC) <= CARD_INNER
+
+    if not fits(credit) and "," in credit:
+        authors, year = credit.rsplit(",", 1)
+        first, *others = re.split(r",| and | & ", authors)
+        if others:
+            credit = f"{first.strip()} et al.,{year}"
+    return credit if fits(credit) else cut(credit, CARD_INNER, CREDIT_SIZE, ITALIC)
 
 
 def _xy(x: float, y: float) -> tuple[float, float]:
@@ -214,7 +242,7 @@ def _stack(order: list[Point], x: float) -> list[Callout]:
     """
     cards, bottom = [], float(EDGE)
     for p in order:
-        lines = tuple(textwrap.wrap(p.title, CARD_CHARS)[:CARD_LINES])
+        lines = wrap(p.title, CARD_INNER, TITLE_SIZE, CARD_LINES)
         height = Callout(p, x, 0, lines).height
         y = max(p.cy - height / 2, bottom)
         cards.append(Callout(p, x, y, lines))
@@ -336,4 +364,5 @@ def map_view(folder: Path, points: list[Point]) -> dict:
     cards = callouts(points)
     return {"queued": queued, "callouts": cards, "called": {c.point.name for c in cards},
             "badges": badges(data.get("regions", []), cards),
-            "callout_growth": CARD_GROWTH}  # fmt: skip
+            "callout_growth": CARD_GROWTH, "credit_size": CREDIT_SIZE, "card_pad": CARD_PAD,
+            "card_width": CARD_W}  # fmt: skip

@@ -5,7 +5,8 @@
    have data-credit, data-why, data-name and data-near. A mark with data-cluster lights its
    whole region on focus, and the .region path with the same data-region (#4578).
    A mark's name for screen readers is its aria-label. It has no <title>, which browsers
-   show as a tooltip on top of the .map-card (8W9aG/labinacan#23).
+   show as a tooltip on top of the .map-card (8W9aG/labinacan#23). An element in a .callout
+   with data-for, a mark's data-name, shows that mark's card on hover.
    The map fills the width, so its marks scale with the page. A group with the class
    map-fixed keeps its size in CSS pixels, so its text stays at its font-size on every
    screen (#5666). The script sets --map-unscale on the svg to
@@ -108,6 +109,12 @@ document.addEventListener("DOMContentLoaded", function () {
       a.addEventListener("focus", function () { show(a); });
       a.addEventListener("mouseleave", clear);
       a.addEventListener("blur", clear);
+    });
+    svg.querySelectorAll(".callout [data-for]").forEach(function (g) {  // its title may be cut (#22)
+      var a = byName[g.dataset.for];
+      if (!a) return;
+      g.addEventListener("mouseenter", function () { show(a); });
+      g.addEventListener("mouseleave", clear);
     });
   });
 });
