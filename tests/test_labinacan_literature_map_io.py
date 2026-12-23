@@ -76,6 +76,15 @@ def test_the_queue_has_no_limit(monkeypatch):
     assert [q["number"] for q in io.queued("o/r", "lit")] == list(range(1200))
 
 
+def test_a_line_separator_in_a_body_does_not_split_the_issue(monkeypatch):
+    issue = {"number": 1, "title": "T", "body": "Source.\n\nOne\u2028two."}
+    out = json.dumps(issue, ensure_ascii=False) + "\n"
+    monkeypatch.setattr(
+        io.subprocess, "run", lambda args, **k: subprocess.CompletedProcess(args, 0, stdout=out)
+    )
+    assert io.queued("o/r", "lit") == [{"number": 1, "title": "T", "text": "T\n\nOne two."}]
+
+
 def test_no_repo_or_no_gh_gives_no_queue(monkeypatch):
     def run(args, **kwargs):
         raise FileNotFoundError("gh")

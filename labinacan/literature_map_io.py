@@ -69,8 +69,8 @@ def queued(repo: str, label: str) -> list[dict]:
         ).stdout  # fmt: skip
     except (OSError, subprocess.CalledProcessError):
         return []
-    rows = []
-    for issue in map(json.loads, out.splitlines()):
+    rows = []  # split on "\n" only: a body can hold U+2028, where splitlines() also splits
+    for issue in map(json.loads, filter(None, out.split("\n"))):
         title = re.sub(r"^Review\s+", "", issue["title"]).strip()
         lead = (issue["body"] or "").split("\n\n")[1:2]  # the paragraph after the source line
         rows.append({"number": issue["number"], "title": title,
