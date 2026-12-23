@@ -281,7 +281,9 @@ def merge_region(order, labels: list[int], k: int) -> list[int]:
 def named_regions(points, labels: list[int], names: list[str], reviewed: int):
     """:func:`regions`, after merging each region that no free section can name.
 
-    A small region whose sections bigger regions took has no name, so it merges too.
+    A small region whose sections bigger regions took has no name, so it merges too. When no
+    region has a name, the index gives no review a section, and every region stays as
+    ``Region <n>``. Merging them all would leave one region (open-familyoffice#3850).
 
     Args:
         points: The 2-D layout.
@@ -298,7 +300,7 @@ def named_regions(points, labels: list[int], names: list[str], reviewed: int):
     while True:
         region_of, rows = regions(points, labels, names, reviewed)
         unnamed = [r["number"] for r in rows if r["name"] == f"Region {r['number']}"]
-        if not unnamed or len(rows) == 1:
+        if not unnamed or len(unnamed) == len(rows):
             return region_of, rows
         labels = merge_region(order, region_of, unnamed[0])
 

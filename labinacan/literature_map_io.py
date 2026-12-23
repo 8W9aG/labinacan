@@ -53,21 +53,24 @@ def queued(repo: str, label: str) -> list[dict]:
         label: The label of the literature issues.
 
     Returns:
-        One row per issue, by number. There are none when ``repo`` is "", when ``gh`` is
-        not installed, or when ``gh`` fails.
+        One row per issue, by number, however many there are. There are none when ``repo``
+        is "", when ``gh`` is not installed, or when ``gh`` fails.
     """
     if not repo:
         return []
+    # `gh issue list --label` searches, and GitHub's search stops at 1000 issues. The REST list
+    # has no limit. It lists pull requests too, which the filter drops. Each line is one issue.
     try:
         out = subprocess.run(
-            ["gh", "issue", "list", "--repo", repo, "--label", label, "--state",
-             "open", "--limit", "500", "--json", "number,title,body"],
+            ["gh", "api", "--method", "GET", "--paginate", f"repos/{repo}/issues",
+             "-f", f"labels={label}", "-f", "state=open", "-f", "per_page=100",
+             "--jq", ".[] | select(.pull_request | not) | {number, title, body}"],
             capture_output=True, text=True, check=True,
         ).stdout  # fmt: skip
     except (OSError, subprocess.CalledProcessError):
         return []
     rows = []
-    for issue in json.loads(out):
+    for issue in map(json.loads, out.splitlines()):
         title = re.sub(r"^Review\s+", "", issue["title"]).strip()
         lead = (issue["body"] or "").split("\n\n")[1:2]  # the paragraph after the source line
         rows.append({"number": issue["number"], "title": title,
@@ -90,7 +93,10 @@ def queue_source() -> tuple[str, str]:
 
 
 def report(data: dict, out: Path) -> None:
-    """Print what the map holds, and warn when the seeds' median compactness is too low.
+    """Print what the map holds, and warn when the map is not one to publish.
+
+    It warns when the map has one region, when no region has a section's name, and when the
+    seeds' median compactness is too low.
 
     Args:
         data: The map, as written.
@@ -101,6 +107,14 @@ def report(data: dict, out: Path) -> None:
         f"{len(data['regions'])} regions, compactness {data['compactness']} "
         f"({data['layout']}), median {data['median_compactness']} → {out}"
     )
+    if len(data["regions"]) == 1:
+        print("The map has one region, so it shows no topics.", file=sys.stderr)
+    if all(r["name"] == f"Region {r['number']}" for r in data["regions"]):
+        print(
+            f"No region has a name: {out.parent / 'README.md'} is missing, or it lists no "
+            "review under a section. Write the index, then run this again.",
+            file=sys.stderr,
+        )
     if data["median_compactness"] < MIN_MEDIAN_COMPACT:
         print(
             f"The median compactness is under {MIN_MEDIAN_COMPACT}. "

@@ -55,14 +55,25 @@ def test_the_queue_is_the_repos_open_issues_with_the_label(monkeypatch):
 
     def run(args, **kwargs):
         seen.append(args)
-        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(issues))
+        return subprocess.CompletedProcess(args, 0, stdout="\n".join(map(json.dumps, issues)))
 
     monkeypatch.setattr(io.subprocess, "run", run)
     assert io.queued("o/r", "lit") == [
         {"number": 3, "title": "B", "text": "B"},
         {"number": 9, "title": "A paper", "text": "A paper\n\nx."},
     ]
-    assert seen[0][:7] == ["gh", "issue", "list", "--repo", "o/r", "--label", "lit"]
+    assert seen[0][:6] == ["gh", "api", "--method", "GET", "--paginate", "repos/o/r/issues"]
+    assert {"labels=lit", "state=open"} <= set(seen[0])
+    assert "select(.pull_request | not)" in seen[0][-1]  # the REST list holds PRs too
+
+
+def test_the_queue_has_no_limit(monkeypatch):
+    # open-familyoffice#3850: `--limit 500` left the papers past it off the map.
+    lines = "\n".join(json.dumps({"number": n, "title": "T", "body": ""}) for n in range(1200))
+    monkeypatch.setattr(
+        io.subprocess, "run", lambda args, **k: subprocess.CompletedProcess(args, 0, stdout=lines)
+    )
+    assert [q["number"] for q in io.queued("o/r", "lit")] == list(range(1200))
 
 
 def test_no_repo_or_no_gh_gives_no_queue(monkeypatch):

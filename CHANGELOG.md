@@ -4,6 +4,17 @@ All notable changes to labinacan are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+## [0.1.29] - 2026-12-23
+
+### Fixed
+
+- The literature map keeps its regions when the index gives no review a section (open-familyoffice#3850). A project can generate `docs/literature/README.md`, so a fresh checkout has none. Then no region had a name, and `named_regions` merged them all into one. They now stay as `Region <n>`.
+- The literature map's queue holds every open issue with the label. It stopped at 500. `queued` now reads GitHub's REST list with `gh api --paginate`, because `gh issue list --label` searches, and a search stops at 1000.
+
+### Added
+
+- `python -m labinacan.literature_map` warns when the map has one region, and when no region has a section's name.
+
 ## [0.1.28] - 2026-12-17
 
 ### Changed
