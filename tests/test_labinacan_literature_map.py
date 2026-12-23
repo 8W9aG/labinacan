@@ -73,6 +73,15 @@ def test_a_region_no_section_can_name_joins_its_nearest(monkeypatch):
     assert lm.merge_region(order, [1, 2, 2], 2) == [1, 1, 1]
 
 
+def test_without_an_index_every_region_stays(monkeypatch, tmp_path):
+    # open-familyoffice#3850: with no index no region has a name, and all merged into one.
+    monkeypatch.chdir(tmp_path)
+    points = np.array([[0.0, 0], [0.1, 0], [0.2, 0], [5, 0], [5.1, 0]])
+    region_of, rows = lm.named_regions(points, [0, 0, 0, 1, 1], list("abcde"), reviewed=5)
+    assert region_of == [1, 1, 1, 2, 2]
+    assert [r["name"] for r in rows] == ["Region 1", "Region 2"]
+
+
 def test_smoothing_gives_a_stray_point_its_neighbours_region():
     rng = np.random.default_rng(0)
     left, right = rng.normal(0, 0.05, (10, 2)), rng.normal(1, 0.05, (10, 2))
@@ -104,9 +113,12 @@ def test_the_issue_template_is_not_embedded():
     assert lm.plain_lead(lead) == "the reviewer."
 
 
+NAMED = [{"number": 1, "name": "A"}, {"number": 2, "name": "Region 2"}]
+
+
 def test_the_report_warns_when_the_median_is_not_compact(capsys, tmp_path):
     """#8916: the warning reads the median of the seeds, not the kept seed."""
-    data = {"reviews": [1], "queued": [], "regions": [1, 2], "compactness": 0.9,
+    data = {"reviews": [1], "queued": [], "regions": NAMED, "compactness": 0.9,
             "median_compactness": 0.6999, "layout": "umap seed 3"}  # fmt: skip
     lm.report(data, tmp_path / "map.json")
     out = capsys.readouterr()
@@ -115,10 +127,27 @@ def test_the_report_warns_when_the_median_is_not_compact(capsys, tmp_path):
 
 
 def test_the_report_does_not_warn_at_the_bar(capsys, tmp_path):
-    data = {"reviews": [1], "queued": [], "regions": [1, 2], "compactness": 0.5,
+    data = {"reviews": [1], "queued": [], "regions": NAMED, "compactness": 0.5,
             "median_compactness": lm.MIN_MEDIAN_COMPACT, "layout": "umap seed 3"}  # fmt: skip
     lm.report(data, tmp_path / "map.json")
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    ("regions", "one", "unnamed"),
+    [
+        (NAMED[:1], True, False),
+        (NAMED[1:], True, True),
+        ([{"number": 1, "name": "Region 1"}, NAMED[1]], False, True),
+    ],
+)
+def test_the_report_warns_of_one_region_and_of_no_names(capsys, tmp_path, regions, one, unnamed):
+    data = {"reviews": [1], "queued": [], "regions": regions, "compactness": 1.0,
+            "median_compactness": 1.0, "layout": "umap seed 3"}  # fmt: skip
+    lm.report(data, tmp_path / "map.json")
+    err = capsys.readouterr().err
+    assert ("The map has one region" in err) is one
+    assert (f"No region has a name: {tmp_path / 'README.md'} is missing" in err) is unnamed
 
 
 def test_the_most_compact_seed_wins_and_a_tie_keeps_the_earlier():
